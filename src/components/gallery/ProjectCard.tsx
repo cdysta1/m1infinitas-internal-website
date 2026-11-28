@@ -45,30 +45,31 @@ export function ProjectCard({
   return (
     <article
       className={cn(
-        'group py-4 first:pt-0 sm:mb-7 sm:break-inside-avoid sm:py-0',
+        'group min-w-0',
         pending && 'opacity-70',
       )}
       aria-busy={pending}
     >
-      <div className="flex gap-3.5 sm:block">
+      <div>
         {/* Cover */}
         <Link
           to={`/projects/${project.$id}`}
           className={cn(
-            'block w-24 shrink-0 focus-visible:outline-none sm:w-full',
+            'block w-full focus-visible:outline-none',
             pending && 'pointer-events-none',
           )}
         >
-          <div className="relative aspect-[4/5] w-full overflow-hidden rounded-xl bg-muted ring-1 ring-inset ring-black/[0.04] sm:aspect-auto">
+          <div className="relative w-full overflow-hidden rounded-xl bg-muted ring-1 ring-inset ring-black/[0.04]">
             {coverUrl ? (
               <SmartImage
                 src={coverUrl}
                 alt={project.title}
-                wrapperClassName="h-full w-full sm:h-auto"
-                imgClassName="object-cover transition-[opacity,transform] duration-500 ease-out group-hover:scale-[1.02] group-hover:opacity-95 motion-reduce:transition-none motion-reduce:group-hover:scale-100"
+                wrapperClassName="w-full"
+                loadingClassName="aspect-[4/5]"
+                imgClassName="h-auto w-full max-h-[270px] object-cover transition-[opacity,transform] duration-500 ease-out group-hover:scale-[1.02] group-hover:opacity-95 motion-reduce:transition-none motion-reduce:group-hover:scale-100 sm:max-h-[420px]"
               />
             ) : (
-              <div className="flex aspect-[4/5] w-full items-center justify-center text-muted-foreground sm:aspect-square">
+              <div className="flex aspect-square w-full items-center justify-center text-muted-foreground">
                 {pending ? (
                   <Loader2 className="h-5 w-5 animate-spin" />
                 ) : (
@@ -129,9 +130,9 @@ export function ProjectCard({
           </div>
         </Link>
 
-        {/* Minimal Caption with Elevated Right-Side Like & Clean Bottom Meta */}
-        <div className="flex min-w-0 flex-1 flex-col justify-between sm:pt-3">
-          <div className="flex items-start justify-between gap-2.5">
+        {/* Minimal Editorial Caption matching Web visual feed on all viewports */}
+        <div className="flex min-w-0 flex-col pt-2 sm:pt-3">
+          <div className="flex items-start justify-between gap-1.5 sm:gap-2.5">
             <Link
               to={`/projects/${project.$id}`}
               className={cn(
@@ -139,14 +140,9 @@ export function ProjectCard({
                 pending && 'pointer-events-none',
               )}
             >
-              <h3 className="line-clamp-2 text-[14px] font-medium leading-snug tracking-tight text-foreground sm:text-[13.5px]">
+              <h3 className="line-clamp-2 text-[13px] font-medium leading-[1.38] tracking-tight text-foreground sm:text-[13.5px] sm:leading-snug">
                 {project.title}
               </h3>
-              {project.summary && (
-                <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground sm:hidden">
-                  {project.summary}
-                </p>
-              )}
             </Link>
 
             {!pending && !failed && (
@@ -165,15 +161,15 @@ export function ProjectCard({
             )}
           </div>
 
-          <div className="mt-2 flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+          <div className="mt-1.5 flex items-center justify-between gap-1.5 sm:mt-2 sm:gap-2">
+            <div className="flex min-w-0 flex-1 items-center gap-1.5 text-[11px] text-muted-foreground">
               <Avatar className="h-4 w-4 shrink-0">
                 <AvatarImage src={avatarUrl} alt={ownerName} />
                 <AvatarFallback className="text-[9px]">{initials}</AvatarFallback>
               </Avatar>
-              <span className="max-w-[7rem] truncate">{ownerName}</span>
-              <span aria-hidden>·</span>
-              <span className="min-w-0 truncate">{timeText}</span>
+              <span className="truncate">{ownerName}</span>
+              <span aria-hidden className="hidden shrink-0 sm:inline">·</span>
+              <span className="hidden shrink-0 sm:inline">{timeText}</span>
             </div>
 
             {!pending && !failed && (

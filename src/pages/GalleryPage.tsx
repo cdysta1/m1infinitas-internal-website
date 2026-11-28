@@ -158,7 +158,7 @@ export function GalleryPage() {
           </button>
         )}
       />
-      <div className="page-enter relative mx-auto max-w-6xl px-4 py-4 sm:py-6">
+      <div className="page-enter relative mx-auto max-w-6xl px-3.5 py-3.5 sm:px-4 sm:py-6">
         {/* Desktop sticky morphing publish CTA: top capsule at y=0, smoothly shrinks into a circle while scrolling */}
         <div className="pointer-events-none sticky top-[4.5rem] z-20 hidden h-0 justify-end sm:flex">
           <button
@@ -202,7 +202,7 @@ export function GalleryPage() {
         {/* Quiet editorial filter & sort toolbar */}
         <div
           className={cn(
-            'mb-5 flex min-h-9 items-center justify-between gap-4 text-xs sm:mb-7',
+            'mb-3.5 flex min-h-9 items-center justify-between gap-4 text-xs sm:mb-6',
             language === 'en' ? 'sm:pr-40' : 'sm:pr-32',
           )}
         >

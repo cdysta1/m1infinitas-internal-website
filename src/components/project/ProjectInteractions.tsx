@@ -189,7 +189,7 @@ export function FavoriteCountButton({
         !showCount
           ? cn(
               'rounded-full',
-              size === 'lg' ? 'h-10 w-10' : 'h-9 w-9',
+              size === 'lg' ? 'h-10 w-10' : 'h-8 w-8 sm:h-9 sm:w-9',
               favorite
                 ? 'bg-rose-500/10 text-rose-500 hover:bg-rose-500/15'
                 : 'bg-muted/60 text-foreground/65 hover:bg-muted hover:text-foreground',
@@ -229,7 +229,7 @@ export function FavoriteCountButton({
               !showCount
                 ? size === 'lg'
                   ? 'h-[19px] w-[19px]'
-                  : 'h-[18px] w-[18px]'
+                  : 'h-[16px] w-[16px] sm:h-[18px] sm:w-[18px]'
                 : size === 'lg'
                   ? 'h-[18px] w-[18px]'
                   : 'h-[15px] w-[15px]',
@@ -370,14 +370,14 @@ export function ApplyButton({
             setOpen(true);
           }}
           className={cn(
-            '-mx-2 -my-1.5 inline-flex min-h-9 items-center gap-1 rounded-lg px-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:-mx-1.5 sm:-my-0.5 sm:min-h-7 sm:px-1.5',
+            '-my-1 inline-flex min-h-8 shrink-0 items-center gap-0.5 whitespace-nowrap rounded-full pl-1.5 pr-0.5 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:-my-0.5 sm:min-h-7 sm:gap-1 sm:pl-2 sm:pr-0.5 sm:text-xs',
             alreadySent
               ? 'cursor-default text-muted-foreground/70'
               : 'font-medium text-foreground/75 hover:text-foreground hover:underline underline-offset-4',
             className,
           )}
         >
-          {alreadySent ? <Check className="h-3 w-3" /> : <ArrowUpRight className="h-3.5 w-3.5" />}
+          {alreadySent ? <Check className="h-3 w-3 shrink-0" /> : <ArrowUpRight className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" />}
           <span>{alreadySent ? t('已投递') : t('投递')}</span>
         </button>
         {open && <ConfirmSubmission project={project} close={() => setOpen(false)} />}
