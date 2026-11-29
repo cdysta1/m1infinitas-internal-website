@@ -14,6 +14,32 @@ import { getProfile } from '@/services/profiles';
 import { env } from '@/lib/env';
 import type { Profile } from '@/types/models';
 
+const PROFILE_CACHE_PREFIX = 'm1:profile:v1:';
+
+function readCachedProfile(userId: string): Profile | null {
+  if (env.demoMode) return null;
+  try {
+    const raw = localStorage.getItem(PROFILE_CACHE_PREFIX + userId);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<Profile>;
+    return parsed && parsed.$id === userId && typeof parsed.name === 'string'
+      ? (parsed as Profile)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedProfile(userId: string, profile: Profile | null): void {
+  if (env.demoMode) return;
+  try {
+    if (profile) localStorage.setItem(PROFILE_CACHE_PREFIX + userId, JSON.stringify(profile));
+    else localStorage.removeItem(PROFILE_CACHE_PREFIX + userId);
+  } catch {
+    // Ignore storage quota / private-mode errors.
+  }
+}
+
 interface AuthState {
   user: Models.User<Models.Preferences> | null;
   profile: Profile | null;
@@ -39,25 +65,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const fetchProfileSafe = useCallback(async (u: Models.User<Models.Preferences> | null): Promise<Profile | null> => {
     if (!u) return null;
     try {
-      return await getProfile(u.$id);
+      const resolved = await getProfile(u.$id);
+      writeCachedProfile(u.$id, resolved);
+      return resolved;
     } catch (err) {
       console.warn('[auth] failed to load profile', err);
       return null;
     }
   }, []);
 
-  // Bootstrap: check for an existing session once on mount.
+  // Bootstrap: unlock UI immediately once account.get() confirms the session,
+  // hydrating profile from local cache first and refreshing in the background.
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
         const u = await getCurrentUser();
         if (cancelled) return;
-        const p = u ? await fetchProfileSafe(u) : null;
-        if (cancelled) return;
+        if (!u) {
+          setUser(null);
+          setProfile(null);
+          setStatus('unauthenticated');
+          return;
+        }
         setUser(u);
+        setProfile(readCachedProfile(u.$id));
+        setStatus('authenticated');
+
+        const p = await fetchProfileSafe(u);
+        if (cancelled) return;
         setProfile(p);
-        setStatus(u ? 'authenticated' : 'unauthenticated');
       } catch (err) {
         console.warn('[auth] bootstrap failed', err);
         if (!cancelled) setStatus('unauthenticated');
@@ -111,12 +148,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     if (env.demoMode) return;
+    const currentId = user?.$id;
     await logoutService();
+    if (currentId) writeCachedProfile(currentId, null);
     queryClient.clear();
     setUser(null);
     setProfile(null);
     setStatus('unauthenticated');
-  }, [queryClient]);
+  }, [queryClient, user?.$id]);
 
   const refreshProfile = useCallback(async () => {
     const p = await fetchProfileSafe(user);

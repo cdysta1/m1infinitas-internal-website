@@ -17,10 +17,10 @@ export const MAX_IMAGES_PER_POST = 9;
 export const MAX_PROJECT_SUMMARY_LENGTH = 200;
 export const PROJECT_MEDIA_MARKER = '__M1_PROJECT_MEDIA__';
 
-// Client-side compression target.
+// Client-side compression target (balanced for crisp retina display and fast cross-border loading).
 export const COMPRESSION = {
-  maxSizeMB: 1,
-  maxWidthOrHeight: 2048,
+  maxSizeMB: 0.45,
+  maxWidthOrHeight: 1600,
   initialQuality: 0.8,
   useWebWorker: true,
 } as const;

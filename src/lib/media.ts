@@ -1,4 +1,3 @@
-import imageCompression from 'browser-image-compression';
 import { BUCKET_ID, client } from './appwrite';
 import { COMPRESSION, IMG_PRESETS, type ImgPreset } from './constants';
 
@@ -70,6 +69,7 @@ export function getAvatarUrl(fileId: string | null | undefined, seed: string): s
 export async function compressImage(file: File): Promise<File> {
   if (!file.type.startsWith('image/')) return file;
   try {
+    const { default: imageCompression } = await import('browser-image-compression');
     const compressed = await imageCompression(file, {
       maxSizeMB: COMPRESSION.maxSizeMB,
       maxWidthOrHeight: COMPRESSION.maxWidthOrHeight,

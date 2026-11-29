@@ -93,7 +93,7 @@ export function MePage() {
     useOwnedProjects(user?.$id);
   const { pendingProjectId: statusPendingId, toggleStatus } = useToggleProjectStatus();
 
-  const counts = useProjectFavoriteCounts();
+  const counts = useProjectFavoriteCounts(activeTab === 'projects');
   const { unreadCount, received } = useUnreadSubmissionsCount();
   const sent = useSentSubmissions();
 

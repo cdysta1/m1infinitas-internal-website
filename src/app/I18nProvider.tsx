@@ -19,10 +19,15 @@ const I18nContext = createContext<I18nContextValue | null>(null);
 export function I18nProvider({ children }: { children: ReactNode }) {
   const { user, status } = useAuth();
   const userId = user?.$id;
+  const userPrefLanguage = isLanguage(user?.prefs?.ui_language) ? user.prefs.ui_language : null;
+  const hasInlinePrefs = Boolean(user && typeof user.prefs === 'object' && user.prefs !== null);
   const [language, setLanguage] = useState<Language>(getInitialLanguage);
   const [loadedUserId, setLoadedUserId] = useState<string | null>(null);
   const [savingLanguage, setSavingLanguage] = useState(false);
-  const ready = status !== 'loading' && (!userId || loadedUserId === userId);
+
+  // Never block initial route rendering on a duplicate prefs round-trip when
+  // account.get() already delivered user.prefs or localStorage already cached it.
+  const ready = status !== 'loading' && (!userId || hasInlinePrefs || loadedUserId === userId);
   const locale = language === 'zh' ? 'zh-CN' : 'en-US';
 
   useEffect(() => {
@@ -43,11 +48,22 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       }
       setLoadedUserId(userId);
     };
+
+    const cached = readCachedLanguage(userId);
+    if (cached) {
+      applyPreference(cached);
+      return;
+    }
+    if (hasInlinePrefs) {
+      applyPreference(userPrefLanguage);
+      return;
+    }
+
     void getLanguagePreference(userId)
       .then(applyPreference)
       .catch(() => applyPreference(readCachedLanguage(userId)));
     return () => { canceled = true; };
-  }, [userId]);
+  }, [hasInlinePrefs, userId, userPrefLanguage]);
 
   useEffect(() => {
     const syncLanguage = (event: StorageEvent) => {

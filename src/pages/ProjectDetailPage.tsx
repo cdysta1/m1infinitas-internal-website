@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ArrowUpRight, CheckCircle2, Copy, Loader2, Pencil, RotateCcw, Share2 } from 'lucide-react';
 import { useI18n } from '@/app/I18nProvider';
@@ -8,13 +8,15 @@ import { Lightbox } from '@/components/common/Lightbox';
 import { SmartImage } from '@/components/common/SmartImage';
 import { MemberProfileDialog } from '@/components/members/MemberPreviewDialogs';
 import { EditProjectDrawer } from '@/components/project/EditProjectDrawer';
-import { ShareProjectDialog } from '@/components/project/ShareProjectDialog';
 import {
   ApplyButton,
   FavoriteCountButton,
   ProjectStatusBadge,
-  useProjectFavoriteCounts,
 } from '@/components/project/ProjectInteractions';
+
+const ShareProjectDialog = lazy(() =>
+  import('@/components/project/ShareProjectDialog').then((m) => ({ default: m.ShareProjectDialog })),
+);
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/hooks/useAuth';
@@ -74,7 +76,6 @@ export function ProjectDetailPage() {
     pendingId: favoritePendingId,
     toggleFavorite,
   } = useFavoriteProjects(user?.$id);
-  const counts = useProjectFavoriteCounts();
 
   const returnToGallery = () => {
     requestGalleryScrollRestore();
@@ -132,7 +133,6 @@ export function ProjectDetailPage() {
   const ownerAvatar = project.is_anonymous ? undefined : getAvatarUrl(owner?.avatar_file_id, owner?.$id ?? project.owner_id);
   const favorite = favoriteSet.has(project.$id);
   const favoriteBusy = favoritesLoading || favoritePendingId !== null;
-  const favoriteCount = counts.data ? counts.data[project.$id] || 0 : undefined;
   const canEdit = user?.$id === project.owner_id;
   const isDone = project.status === 'done';
   const coverUrl = project.cover_file_id ? buildPreviewUrl(project.cover_file_id, 'cover') : undefined;
@@ -329,7 +329,6 @@ export function ProjectDetailPage() {
                 appearance="pill"
                 showCount={false}
                 favorite={favorite}
-                count={favoriteCount}
                 onToggle={() => void toggleFavorite(project.$id)}
                 disabled={favoriteBusy}
                 aria-label={`${favorite ? t('取消收藏项目') : t('收藏项目')} ${project.title}`}
@@ -434,12 +433,16 @@ export function ProjectDetailPage() {
         />
       )}
 
-      <ShareProjectDialog
-        open={shareDialogOpen}
-        onOpenChange={setShareDialogOpen}
-        project={project}
-        ownerName={ownerName}
-      />
+      {shareDialogOpen && (
+        <Suspense fallback={null}>
+          <ShareProjectDialog
+            open={shareDialogOpen}
+            onOpenChange={setShareDialogOpen}
+            project={project}
+            ownerName={ownerName}
+          />
+        </Suspense>
+      )}
     </AppShell>
   );
 }

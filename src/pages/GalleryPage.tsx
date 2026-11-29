@@ -1,13 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Loader2, Plus } from 'lucide-react';
 import { useI18n } from '@/app/I18nProvider';
 import { AppShell } from '@/components/layout/AppShell';
 import { DirectoryTabs } from '@/components/layout/DirectoryTabs';
 import { MasonryGrid, MasonrySkeleton } from '@/components/gallery/MasonryGrid';
 import { ProjectCard } from '@/components/gallery/ProjectCard';
-import { CreateProjectDrawer } from '@/components/compose/CreateProjectDrawer';
 import { EmptyState } from '@/components/common/EmptyState';
 import { useProjectFavoriteCounts } from '@/components/project/ProjectInteractions';
+
+const CreateProjectDrawer = lazy(() =>
+  import('@/components/compose/CreateProjectDrawer').then((m) => ({ default: m.CreateProjectDrawer })),
+);
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/hooks/useAuth';
 import { useFavoriteProjects } from '@/hooks/useFavoriteProjects';
@@ -60,7 +63,8 @@ export function GalleryPage() {
     refetch,
   } = useProjectsFeed(statusFilter);
 
-  const counts = useProjectFavoriteCounts();
+  // Only execute the server-side counts function when sorting by popularity.
+  const counts = useProjectFavoriteCounts(sortBy === 'hot');
 
   useProjectsRealtime();
 
@@ -315,7 +319,11 @@ export function GalleryPage() {
         )}
       </div>
 
-      <CreateProjectDrawer open={createOpen} onOpenChange={setCreateOpen} />
+      {createOpen && (
+        <Suspense fallback={null}>
+          <CreateProjectDrawer open={createOpen} onOpenChange={setCreateOpen} />
+        </Suspense>
+      )}
     </AppShell>
   );
 }
