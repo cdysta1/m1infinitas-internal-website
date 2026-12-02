@@ -1,8 +1,10 @@
+import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Query, type Models } from 'appwrite';
 import { applyMemberBindings, buildMembersDirectory, type MemberDirectoryEntry } from '@/lib/memberDirectory';
 import { DATABASE_ID, databases } from '@/lib/appwrite';
 import { env } from '@/lib/env';
+import { readCachedJson, writeCachedJson } from '@/lib/localCache';
 import { getProfilesByIds } from '@/services/profiles';
 import { listAllPublicProjects } from '@/services/projects';
 import { DEMO_USER_ID } from '@/demo/store';
@@ -93,10 +95,23 @@ async function loadDirectory(): Promise<MemberDirectoryEntry[]> {
 
 export function useMembersDirectory() {
   const { user } = useAuth();
+  const userId = user?.$id;
+  const cacheScope = userId ? `members-v3:${userId}` : null;
+  const cachedDirectory = useMemo(
+    () => (cacheScope ? readCachedJson<MemberDirectoryEntry[]>(cacheScope) ?? undefined : undefined),
+    [cacheScope],
+  );
+
   return useQuery({
-    queryKey: [...membersDirectoryKey, user?.$id],
-    enabled: Boolean(user),
-    queryFn: loadDirectory,
-    placeholderData: initialDirectory,
+    queryKey: [...membersDirectoryKey, userId],
+    enabled: Boolean(userId),
+    queryFn: async () => {
+      const fresh = await loadDirectory();
+      if (cacheScope) writeCachedJson(cacheScope, fresh);
+      return fresh;
+    },
+    initialData: cachedDirectory,
+    initialDataUpdatedAt: cachedDirectory ? 0 : undefined,
+    placeholderData: cachedDirectory ? undefined : initialDirectory,
   });
 }

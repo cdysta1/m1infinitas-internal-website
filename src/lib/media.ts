@@ -1,5 +1,6 @@
 import { BUCKET_ID, client } from './appwrite';
 import { COMPRESSION, IMG_PRESETS, type ImgPreset } from './constants';
+import { env } from './env';
 
 // Image transformations are blocked on the current Appwrite plan (the
 // `preview` endpoint returns 403 storage_image_transformations_blocked), and
@@ -16,6 +17,9 @@ export function buildPreviewUrl(
   preset: ImgPreset = 'cover',
 ): string {
   if (/^(https?:|data:|blob:)/.test(fileId)) return fileId;
+  if (!env.demoMode && env.mediaProxyPath) {
+    return `${env.mediaProxyPath}/${encodeURIComponent(fileId)}`;
+  }
   const params = new URLSearchParams({ project: client.config.project });
   if (IMG_TRANSFORM_ENABLED) {
     const { width, quality, output } = IMG_PRESETS[preset];

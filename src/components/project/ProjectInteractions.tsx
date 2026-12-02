@@ -42,7 +42,7 @@ export function useSentSubmissions(enabled = true) {
     queryKey: [...submissionsKey, 'sent', user?.$id],
     queryFn: () => listSubmissions(user!.$id, 'sender_id'),
     enabled: !!user && enabled,
-    staleTime: 15000,
+    staleTime: 60_000,
   });
 }
 
@@ -52,7 +52,8 @@ export function useReceivedSubmissions(enabled = true) {
     queryKey: [...submissionsKey, 'received', user?.$id],
     queryFn: () => listSubmissions(user!.$id, 'recipient_id'),
     enabled: !!user && enabled,
-    refetchInterval: 30000,
+    staleTime: 45_000,
+    refetchInterval: 90_000,
   });
 }
 

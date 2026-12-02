@@ -31,6 +31,7 @@ export const env = {
   },
   inviteCode: readOptional('VITE_INVITE_CODE'),
   basePath: readOptional('VITE_BASE_PATH') ?? '/',
+  mediaProxyPath: readOptional('VITE_MEDIA_PROXY_PATH')?.replace(/\/+$/, ''),
   demoMode,
 } as const;
 

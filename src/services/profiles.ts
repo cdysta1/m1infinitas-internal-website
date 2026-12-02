@@ -51,9 +51,8 @@ export async function getProfile(userId: string): Promise<Profile | null> {
   }
 }
 
-// Batch-fetch profiles for a list of user ids (deduped, missing ids skipped).
-// Appwrite has no `IN` query so we fan out with Promise.allSettled. For the
-// expected internal scale (30-40 members) this is fine.
+// Batch-fetch profiles for a list of user ids in chunked IN queries (1 request per 50 ids
+// instead of N parallel round-trips), falling back to individual fetches if needed.
 export async function getProfilesByIds(
   userIds: string[],
 ): Promise<Map<string, Profile>> {
@@ -62,17 +61,32 @@ export async function getProfilesByIds(
   if (unique.length === 0) return new Map();
 
   const map = new Map<string, Profile>();
-  const results = await Promise.allSettled(
-    unique.map((id) =>
-      databases.getDocument<Profile>(DATABASE_ID, COLLECTIONS.profiles, id),
-    ),
-  );
-  results.forEach((r, i) => {
-    if (r.status === 'fulfilled' && r.value) {
-      map.set(unique[i], r.value);
+  try {
+    for (let start = 0; start < unique.length; start += 50) {
+      const chunk = unique.slice(start, start + 50);
+      const res = await databases.listDocuments<Profile>(
+        DATABASE_ID,
+        COLLECTIONS.profiles,
+        [Query.equal('$id', chunk), Query.limit(chunk.length)],
+      );
+      for (const doc of res.documents) {
+        map.set(doc.$id, doc);
+      }
     }
-  });
-  return map;
+    return map;
+  } catch {
+    const results = await Promise.allSettled(
+      unique.map((id) =>
+        databases.getDocument<Profile>(DATABASE_ID, COLLECTIONS.profiles, id),
+      ),
+    );
+    results.forEach((r, i) => {
+      if (r.status === 'fulfilled' && r.value) {
+        map.set(unique[i], r.value);
+      }
+    });
+    return map;
+  }
 }
 
 export async function listProfiles(limit = 100): Promise<Profile[]> {

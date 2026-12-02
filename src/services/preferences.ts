@@ -1,5 +1,6 @@
 import type { Models } from 'appwrite';
 import { account } from '@/lib/appwrite';
+import { patchCachedSessionPrefs } from '@/lib/localCache';
 
 let pendingWrite: Promise<unknown> = Promise.resolve();
 
@@ -11,7 +12,9 @@ export async function waitForAccountPreferenceWrites(): Promise<void> {
 export function updateAccountPreferences(patch: Models.Preferences): Promise<Models.Preferences> {
   const write = pendingWrite.then(async () => {
     const current = await account.getPrefs();
-    return account.updatePrefs({ ...current, ...patch });
+    const updated = await account.updatePrefs({ ...current, ...patch });
+    patchCachedSessionPrefs(patch);
+    return updated;
   });
   pendingWrite = write.catch(() => undefined);
   return write;

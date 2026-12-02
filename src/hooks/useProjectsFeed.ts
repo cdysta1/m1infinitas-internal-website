@@ -1,5 +1,7 @@
 import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
+import { useAuth } from '@/hooks/useAuth';
+import { readCachedFeed, writeCachedFeed } from '@/lib/localCache';
 import { listProjects, subscribeProjects } from '@/services/projects';
 import { getProfilesByIds } from '@/services/profiles';
 import type { Profile, Project } from '@/types/models';
@@ -19,12 +21,30 @@ export const projectsFeedFilterKey = (filter: ProjectStatusFilter) =>
   [...projectsFeedKey, filter] as const;
 
 // Infinite feed of projects ordered by updated_at desc.
-// Also resolves owner profiles in the same query so cards can render avatar/name.
+// Hydrates page 1 immediately from local SWR cache and revalidates in the background.
 export function useProjectsFeed(
   statusFilter: ProjectStatusFilter = PROJECT_STATUS.ACTIVE,
   enabled = true,
 ) {
+  const { user } = useAuth();
+  const userId = user?.$id;
   const queryKey = projectsFeedFilterKey(statusFilter);
+
+  const initialData = useMemo<InfiniteData<FeedPage, string | undefined> | undefined>(() => {
+    if (!userId) return undefined;
+    const cached = readCachedFeed(userId, statusFilter);
+    if (!cached) return undefined;
+    return {
+      pages: [{
+        projects: cached.projects,
+        owners: new Map(cached.owners),
+        cursor: cached.cursor,
+        total: cached.total,
+      }],
+      pageParams: [undefined],
+    };
+  }, [statusFilter, userId]);
+
   const query = useInfiniteQuery<
     FeedPage,
     Error,
@@ -34,6 +54,8 @@ export function useProjectsFeed(
   >({
     queryKey,
     enabled,
+    initialData,
+    initialDataUpdatedAt: initialData ? 0 : undefined,
     initialPageParam: undefined,
     getNextPageParam: (last) => last.cursor,
     queryFn: async ({ pageParam }) => {
@@ -43,12 +65,21 @@ export function useProjectsFeed(
         cursor: pageParam,
       });
       const owners = await getProfilesByIds(res.projects.filter(p => !p.is_anonymous).map(p => p.owner_id));
-      return {
+      const page: FeedPage = {
         projects: res.projects,
         owners,
         cursor: res.cursor,
         total: res.total,
-      } satisfies FeedPage;
+      };
+      if (!pageParam && userId) {
+        writeCachedFeed(userId, statusFilter, {
+          projects: page.projects,
+          owners: Array.from(page.owners.entries()),
+          cursor: page.cursor,
+          total: page.total,
+        });
+      }
+      return page;
     },
   });
 

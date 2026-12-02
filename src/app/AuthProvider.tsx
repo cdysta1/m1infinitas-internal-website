@@ -12,33 +12,14 @@ import { useQueryClient } from '@tanstack/react-query';
 import { getCurrentUser, login as loginService, logout as logoutService, register as registerService, type RegisterInput } from '@/services/auth';
 import { getProfile } from '@/services/profiles';
 import { env } from '@/lib/env';
+import {
+  clearAllSwrCaches,
+  readCachedProfile,
+  readCachedSession,
+  writeCachedProfile,
+  writeCachedSession,
+} from '@/lib/localCache';
 import type { Profile } from '@/types/models';
-
-const PROFILE_CACHE_PREFIX = 'm1:profile:v1:';
-
-function readCachedProfile(userId: string): Profile | null {
-  if (env.demoMode) return null;
-  try {
-    const raw = localStorage.getItem(PROFILE_CACHE_PREFIX + userId);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<Profile>;
-    return parsed && parsed.$id === userId && typeof parsed.name === 'string'
-      ? (parsed as Profile)
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeCachedProfile(userId: string, profile: Profile | null): void {
-  if (env.demoMode) return;
-  try {
-    if (profile) localStorage.setItem(PROFILE_CACHE_PREFIX + userId, JSON.stringify(profile));
-    else localStorage.removeItem(PROFILE_CACHE_PREFIX + userId);
-  } catch {
-    // Ignore storage quota / private-mode errors.
-  }
-}
 
 interface AuthState {
   user: Models.User<Models.Preferences> | null;
@@ -57,9 +38,14 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
-  const [user, setUser] = useState<Models.User<Models.Preferences> | null>(null);
-  const [profile, setProfile] = useState<Profile | null>(null);
-  const [status, setStatus] = useState<AuthState['status']>('loading');
+  const [initialSession] = useState<Models.User<Models.Preferences> | null>(() => readCachedSession());
+  const [user, setUser] = useState<Models.User<Models.Preferences> | null>(initialSession);
+  const [profile, setProfile] = useState<Profile | null>(() => (
+    initialSession ? readCachedProfile(initialSession.$id) : null
+  ));
+  const [status, setStatus] = useState<AuthState['status']>(() => (
+    initialSession ? 'authenticated' : 'loading'
+  ));
 
   // Resolve the profile for a given user (used on bootstrap + login/register).
   const fetchProfileSafe = useCallback(async (u: Models.User<Models.Preferences> | null): Promise<Profile | null> => {
@@ -74,8 +60,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  // Bootstrap: unlock UI immediately once account.get() confirms the session,
-  // hydrating profile from local cache first and refreshing in the background.
+  // Bootstrap: returning users render immediately from local SWR session cache
+  // while getCurrentUser() verifies the real Appwrite session in the background.
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -83,27 +69,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const u = await getCurrentUser();
         if (cancelled) return;
         if (!u) {
+          clearAllSwrCaches();
+          queryClient.clear();
           setUser(null);
           setProfile(null);
           setStatus('unauthenticated');
           return;
         }
+        writeCachedSession(u);
         setUser(u);
-        setProfile(readCachedProfile(u.$id));
+        setProfile((prev) => (prev?.$id === u.$id ? prev : readCachedProfile(u.$id)));
         setStatus('authenticated');
 
         const p = await fetchProfileSafe(u);
         if (cancelled) return;
-        setProfile(p);
+        if (p) setProfile(p);
       } catch (err) {
         console.warn('[auth] bootstrap failed', err);
-        if (!cancelled) setStatus('unauthenticated');
+        if (!cancelled && !initialSession) {
+          setStatus('unauthenticated');
+        }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [fetchProfileSafe]);
+  }, [fetchProfileSafe, initialSession, queryClient]);
 
   // Demo preview always has a local identity. Recover automatically if a hot
   // reload or an earlier logout left the provider unauthenticated.
@@ -127,6 +118,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const login = useCallback(
     async (email: string, password: string) => {
       const u = await loginService(email, password);
+      writeCachedSession(u);
       const p = await fetchProfileSafe(u);
       setUser(u);
       setProfile(p);
@@ -138,6 +130,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const register = useCallback(
     async (input: RegisterInput) => {
       const u = await registerService(input);
+      writeCachedSession(u);
       const p = await fetchProfileSafe(u);
       setUser(u);
       setProfile(p);
@@ -148,18 +141,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     if (env.demoMode) return;
-    const currentId = user?.$id;
     await logoutService();
-    if (currentId) writeCachedProfile(currentId, null);
+    clearAllSwrCaches();
     queryClient.clear();
     setUser(null);
     setProfile(null);
     setStatus('unauthenticated');
-  }, [queryClient, user?.$id]);
+  }, [queryClient]);
 
   const refreshProfile = useCallback(async () => {
     const p = await fetchProfileSafe(user);
-    setProfile(p);
+    if (p) setProfile(p);
   }, [fetchProfileSafe, user]);
 
   const value = useMemo<AuthContextValue>(
