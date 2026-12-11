@@ -88,6 +88,7 @@ export function writeCachedSession(user: Models.User<Models.Preferences> | null)
     name: user.name,
     email: user.email,
     status: user.status,
+    labels: Array.isArray(user.labels) ? user.labels : [],
     prefs: user.prefs ?? {},
   } as Models.User<Models.Preferences>;
   writeEnvelope(SESSION_KEY, snapshot);

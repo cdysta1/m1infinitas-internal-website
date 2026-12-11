@@ -1,6 +1,8 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, ArrowUpRight, CheckCircle2, Copy, Loader2, Pencil, RotateCcw, Share2 } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { ArrowLeft, ArrowUpRight, CheckCircle2, Copy, Loader2, Pencil, RotateCcw, Share2, Trash2 } from 'lucide-react';
+import { toast } from 'sonner';
 import { useI18n } from '@/app/I18nProvider';
 import { AppShell } from '@/components/layout/AppShell';
 import { EmptyState } from '@/components/common/EmptyState';
@@ -19,13 +21,22 @@ const ShareProjectDialog = lazy(() =>
 );
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { useAuth } from '@/hooks/useAuth';
 import { useCopyToClipboard } from '@/hooks/useCopyToClipboard';
 import { useFavoriteProjects } from '@/hooks/useFavoriteProjects';
-import { useMembersDirectory } from '@/hooks/useMembersDirectory';
-import { useProjectDetail } from '@/hooks/useProjectDetail';
+import { membersDirectoryKey, useMembersDirectory } from '@/hooks/useMembersDirectory';
+import { projectDetailKey, useProjectDetail } from '@/hooks/useProjectDetail';
 import { useToggleProjectStatus } from '@/hooks/useToggleProjectStatus';
 import { useUpdatesTimeline } from '@/hooks/useUpdatesTimeline';
+import { isAdminUser } from '@/lib/admin';
 import { MAX_PROJECT_SUMMARY_LENGTH } from '@/lib/constants';
 import { requestGalleryScrollRestore } from '@/lib/galleryScroll';
 import { buildPreviewUrl, getAvatarUrl } from '@/lib/media';
@@ -34,6 +45,8 @@ import {
   type ProjectMediaKind,
 } from '@/lib/projectMedia';
 import { cn } from '@/lib/utils';
+import { deleteProject } from '@/services/projects';
+import { submissionsKey } from '@/services/projectInteractions';
 
 interface ProjectMedia {
   key: string;
@@ -52,14 +65,17 @@ function formatProjectDate(value: string, locale: string): string {
 }
 
 export function ProjectDetailPage() {
-  const { t, locale } = useI18n();
+  const { t, locale, errorText } = useI18n();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { user } = useAuth();
   const { copy, copied } = useCopyToClipboard();
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [ownerDialogOpen, setOwnerDialogOpen] = useState(false);
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
+  const [adminDeleteOpen, setAdminDeleteOpen] = useState(false);
+  const [adminDeleting, setAdminDeleting] = useState(false);
   const { project, owner, isLoading: projectLoading } = useProjectDetail(id);
   const { pendingProjectId: statusPendingId, toggleStatus } = useToggleProjectStatus();
   const { data: members = [] } = useMembersDirectory();
@@ -134,9 +150,32 @@ export function ProjectDetailPage() {
   const favorite = favoriteSet.has(project.$id);
   const favoriteBusy = favoritesLoading || favoritePendingId !== null;
   const canEdit = user?.$id === project.owner_id;
+  const isAdmin = isAdminUser(user);
+  const canAdminDelete = isAdmin && !canEdit;
   const isDone = project.status === 'done';
   const coverUrl = project.cover_file_id ? buildPreviewUrl(project.cover_file_id, 'cover') : undefined;
   const updatedDateText = formatProjectDate(project.updated_at, locale);
+
+  const handleAdminDelete = async () => {
+    if (!canAdminDelete || adminDeleting) return;
+    setAdminDeleting(true);
+    try {
+      await deleteProject(project.$id);
+      setAdminDeleteOpen(false);
+      queryClient.removeQueries({ queryKey: projectDetailKey(project.$id) });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['projects'] }),
+        queryClient.invalidateQueries({ queryKey: membersDirectoryKey }),
+        queryClient.invalidateQueries({ queryKey: submissionsKey }),
+      ]);
+      toast.success(t('项目及相关记录已删除'));
+      navigate('/', { replace: true });
+    } catch (err) {
+      toast.error(errorText(err, '删除项目失败'));
+    } finally {
+      setAdminDeleting(false);
+    }
+  };
 
   const openImageLightbox = (src: string) => {
     const idx = imageSources.indexOf(src);
@@ -363,6 +402,18 @@ export function ProjectDetailPage() {
                 <span>{isDone ? t('恢复为进行中') : t('标记为已结束')}</span>
               </button>
             )}
+
+            {canAdminDelete && (
+              <button
+                type="button"
+                onClick={() => setAdminDeleteOpen(true)}
+                disabled={adminDeleting}
+                className="flex h-9 w-full items-center justify-center gap-1.5 rounded-full border border-destructive/25 bg-destructive/5 px-4 text-xs font-medium text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive/40"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>{t('管理员删除项目')}</span>
+              </button>
+            )}
           </div>
 
           {/* Hairline-separated Owner & Soft WeChat Action */}
@@ -442,6 +493,46 @@ export function ProjectDetailPage() {
             ownerName={ownerName}
           />
         </Suspense>
+      )}
+
+      {canAdminDelete && (
+        <Dialog open={adminDeleteOpen} onOpenChange={(next) => !adminDeleting && setAdminDeleteOpen(next)}>
+          <DialogContent className="max-w-sm">
+            <DialogHeader>
+              <DialogTitle>{t('确认管理员删除')}</DialogTitle>
+              <DialogDescription>
+                {t('确定以管理员身份永久删除《{title}》？将同步清理该项目的所有图片视频、进度记录、投递消息和收藏关联，且无法恢复。', { title: project.title })}
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter className="mt-2 gap-2 sm:gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                className="rounded-full"
+                disabled={adminDeleting}
+                onClick={() => setAdminDeleteOpen(false)}
+              >
+                {t('取消')}
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                className="rounded-full"
+                disabled={adminDeleting}
+                onClick={() => void handleAdminDelete()}
+              >
+                {adminDeleting ? (
+                  <>
+                    <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                    {t('删除中…')}
+                  </>
+                ) : (
+                  t('确认删除')
+                )}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       )}
     </AppShell>
   );

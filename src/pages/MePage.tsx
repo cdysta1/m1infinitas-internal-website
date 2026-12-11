@@ -36,6 +36,15 @@ import {
   readEmailNotificationPref,
   saveEmailNotificationPref,
 } from '@/services/notificationPrefs';
+import {
+  disablePushNotifications,
+  enablePushNotifications,
+  getNotificationPermission,
+  isIosNonStandalone,
+  isPushSupported,
+  readPushNotificationPref,
+} from '@/services/pushNotifications';
+import { isAdminUser } from '@/lib/admin';
 import { uploadMedia } from '@/services/storage';
 import { buildPreviewUrl, getAvatarUrl } from '@/lib/media';
 import { requestGalleryScrollRestore } from '@/lib/galleryScroll';
@@ -119,10 +128,15 @@ export function MePage() {
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [emailNotify, setEmailNotify] = useState(() => readEmailNotificationPref(user));
   const [savingEmailNotify, setSavingEmailNotify] = useState(false);
+  const [pushNotify, setPushNotify] = useState(() => readPushNotificationPref(user));
+  const [pushPermission, setPushPermission] = useState(() => getNotificationPermission());
+  const [savingPushNotify, setSavingPushNotify] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setEmailNotify(readEmailNotificationPref(user));
+    setPushNotify(readPushNotificationPref(user));
+    setPushPermission(getNotificationPermission());
     if (!user?.$id) return;
     let cancelled = false;
     void fetchEmailNotificationPref(user.$id)
@@ -291,34 +305,112 @@ export function MePage() {
     }
   };
 
+  const onTogglePushNotify = async () => {
+    if (savingPushNotify || !user) return;
+    if (!isPushSupported()) {
+      toast.error(
+        isIosNonStandalone()
+          ? t('在 iPhone 上请先通过 Safari 添加到主屏幕，从桌面 M1 hub 打开后再开启通知')
+          : t('当前浏览器暂不支持桌面消息推送'),
+      );
+      return;
+    }
+    setSavingPushNotify(true);
+    try {
+      if (pushNotify) {
+        await disablePushNotifications(user);
+        setPushNotify(false);
+        setPushPermission(getNotificationPermission());
+        toast.success(t('已关闭桌面消息通知'));
+      } else {
+        const result = await enablePushNotifications(user, { sendWelcomeTest: true });
+        setPushPermission(getNotificationPermission());
+        if (result.ok) {
+          setPushNotify(true);
+          toast.success(t('已开启收件箱消息通知'));
+        } else if (result.reason === 'denied') {
+          setPushNotify(false);
+          toast.error(t('浏览器或系统已禁止通知权限，可在设置中重新开启'));
+        } else if (result.reason === 'error') {
+          toast.error(t('消息通知开启失败，请稍后重试'));
+        }
+      }
+    } catch (err) {
+      toast.error(errorText(err, '提醒设置保存失败'));
+    } finally {
+      setSavingPushNotify(false);
+    }
+  };
+
+  const pushSupported = isPushSupported();
+  const iosNeedsHomeScreen = !pushSupported && isIosNonStandalone();
+  const isAdmin = isAdminUser(user);
+
   const emailNotifyControl = (
-    <div className="mt-5 flex items-center justify-between gap-4 border-t border-border/60 pt-5">
-      <div className="min-w-0">
-        <p className="text-sm font-medium text-foreground">{t('投递邮件提醒')}</p>
-        <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-          {t('收到新的项目投递时，同步发送邮件至你的注册邮箱')}
-        </p>
-      </div>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={emailNotify}
-        aria-label={t('投递邮件提醒')}
-        disabled={savingEmailNotify}
-        onClick={() => void onToggleEmailNotify()}
-        className={cn(
-          'relative inline-flex h-7 w-12 shrink-0 items-center rounded-full p-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50',
-          emailNotify ? 'bg-foreground' : 'bg-muted-foreground/25',
-        )}
-      >
-        <span
-          aria-hidden
+    <div className="mt-5 space-y-5 border-t border-border/60 pt-5">
+      <div className="flex items-center justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-foreground">{t('桌面消息通知')}</p>
+          <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+            {pushPermission === 'denied'
+              ? t('已在系统或浏览器设置中关闭通知权限，请前往设置重新允许')
+              : iosNeedsHomeScreen
+                ? t('在 iPhone 上请先通过 Safari 添加到主屏幕，从桌面 M1 hub 打开即可开启')
+                : pushSupported
+                  ? t('收到新的项目投递时，在桌面弹出系统提醒并同步图标未读角标')
+                  : t('当前浏览器暂不支持桌面消息推送，可继续使用下方邮件提醒')}
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={pushNotify}
+          aria-label={t('桌面消息通知')}
+          disabled={savingPushNotify || !pushSupported || pushPermission === 'denied'}
+          onClick={() => void onTogglePushNotify()}
           className={cn(
-            'block h-6 w-6 rounded-full bg-background shadow-sm transition-transform duration-200',
-            emailNotify ? 'translate-x-5' : 'translate-x-0',
+            'relative inline-flex h-7 w-12 shrink-0 items-center rounded-full p-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50',
+            pushNotify ? 'bg-foreground' : 'bg-muted-foreground/25',
           )}
-        />
-      </button>
+        >
+          <span
+            aria-hidden
+            className={cn(
+              'block h-6 w-6 rounded-full bg-background shadow-sm transition-transform duration-200',
+              pushNotify ? 'translate-x-5' : 'translate-x-0',
+            )}
+          />
+        </button>
+      </div>
+
+      <div className="flex items-center justify-between gap-4 border-t border-border/60 pt-5">
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-foreground">{t('投递邮件提醒')}</p>
+          <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+            {t('收到新的项目投递时，同步发送邮件至你的注册邮箱')}
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={emailNotify}
+          aria-label={t('投递邮件提醒')}
+          disabled={savingEmailNotify}
+          onClick={() => void onToggleEmailNotify()}
+          className={cn(
+            'relative inline-flex h-7 w-12 shrink-0 items-center rounded-full p-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50',
+            emailNotify ? 'bg-foreground' : 'bg-muted-foreground/25',
+          )}
+        >
+          <span
+            aria-hidden
+            className={cn(
+              'block h-6 w-6 rounded-full bg-background shadow-sm transition-transform duration-200',
+              emailNotify ? 'translate-x-5' : 'translate-x-0',
+            )}
+          />
+        </button>
+      </div>
     </div>
   );
 
@@ -396,6 +488,11 @@ export function MePage() {
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="truncate text-xl font-semibold tracking-tight">{displayName}</h1>
+                {isAdmin && (
+                  <span className="rounded-full bg-foreground px-2.5 py-0.5 text-[11px] font-medium text-background">
+                    {t('管理员')}
+                  </span>
+                )}
                 {boundCard && (
                   <span className="max-w-full truncate rounded-full bg-background/85 px-2.5 py-0.5 text-[11px] text-muted-foreground">
                     {t('已绑定名片：{name}', { name: boundCard.profile.name })}

@@ -3,6 +3,7 @@ import { COLLECTIONS, DATABASE_ID, databases, realtime } from '@/lib/appwrite';
 import { PAGE_SIZE, PROJECT_STATUS, type ProjectStatus } from '@/lib/constants';
 import type { Project } from '@/types/models';
 import { env } from '@/lib/env';
+import { deleteProjectCascade } from '@/services/projectInteractions';
 import {
   demoCreateProject,
   demoDeleteProject,
@@ -144,7 +145,7 @@ export async function updateProject(
 
 export async function deleteProject(id: string): Promise<void> {
   if (env.demoMode) return demoDeleteProject(id);
-  await databases.deleteDocument(DATABASE_ID, COLLECTIONS.projects, id);
+  await deleteProjectCascade(id);
 }
 
 // Bump updated_at; called after a new update is appended so the gallery reorders.

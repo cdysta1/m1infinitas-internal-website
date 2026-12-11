@@ -1,6 +1,14 @@
-import { createHash, randomBytes } from 'node:crypto';
+import {
+  createCipheriv,
+  createECDH,
+  createHash,
+  createPrivateKey,
+  createSign,
+  hkdfSync,
+  randomBytes,
+} from 'node:crypto';
 
-const DEFAULT_SITE_URL = 'https://cdysta1.github.io/m1infinitas-internal-website';
+const DEFAULT_SITE_URL = 'https://hub.m1infinitas.com';
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -35,11 +43,133 @@ function buildSubmissionEmail({ projectTitle, card, inboxUrl }) {
         ${safeNote ? `<div style="margin:14px 0 0;padding:12px 14px;background:#ffffff;border-radius:12px;font-size:14px;line-height:1.6;color:#141414;">${safeNote}</div>` : ''}
       </div>
       <a href="${safeInboxUrl}" style="display:inline-block;padding:10px 22px;background:#141414;color:#ffffff;text-decoration:none;border-radius:999px;font-size:14px;font-weight:500;">前往收件箱查看</a>
-      <p style="margin:20px 0 0;font-size:12px;color:#8c8c8c;">可在 M1 Infinitas 个人主页「资料」中随时关闭邮件提醒。</p>
+      <p style="margin:20px 0 0;font-size:12px;color:#8c8c8c;">可在 M1 hub 个人主页「资料」中随时关闭邮件提醒。</p>
     </div>
   `.trim();
 
   return { subject, html };
+}
+
+function toBase64Url(input) {
+  return Buffer.from(input).toString('base64url');
+}
+
+function createVapidJwt({ audience, subject, publicKeyB64Url, privateKeyB64Url }) {
+  const pubRaw = Buffer.from(publicKeyB64Url, 'base64url');
+  if (pubRaw.length !== 65 || pubRaw[0] !== 0x04) {
+    throw new Error('Invalid VAPID public key');
+  }
+  const jwk = {
+    kty: 'EC',
+    crv: 'P-256',
+    x: pubRaw.subarray(1, 33).toString('base64url'),
+    y: pubRaw.subarray(33, 65).toString('base64url'),
+    d: privateKeyB64Url,
+  };
+  const privateKey = createPrivateKey({ key: jwk, format: 'jwk' });
+  const header = toBase64Url(JSON.stringify({ typ: 'JWT', alg: 'ES256' }));
+  const payload = toBase64Url(JSON.stringify({
+    aud: audience,
+    exp: Math.floor(Date.now() / 1000) + 12 * 3600,
+    sub: subject,
+  }));
+  const unsigned = `${header}.${payload}`;
+  const signer = createSign('SHA256');
+  signer.update(unsigned);
+  signer.end();
+  const signature = signer.sign({ key: privateKey, dsaEncoding: 'ieee-p1363' });
+  return `${unsigned}.${signature.toString('base64url')}`;
+}
+
+// RFC 8291 (aes128gcm) Web Push payload encryption using zero-dependency Node crypto.
+export function encryptWebPushPayload(subscription, payloadJson) {
+  const uaPublic = Buffer.from(subscription.keys.p256dh, 'base64url');
+  const authSecret = Buffer.from(subscription.keys.auth, 'base64url');
+  if (uaPublic.length !== 65 || uaPublic[0] !== 0x04 || authSecret.length !== 16) {
+    throw new Error('Invalid Web Push subscription keys');
+  }
+
+  const serverEcdh = createECDH('prime256v1');
+  serverEcdh.generateKeys();
+  const asPublic = serverEcdh.getPublicKey();
+  const ecdhSecret = serverEcdh.computeSecret(uaPublic);
+  const salt = randomBytes(16);
+
+  const keyInfo = Buffer.concat([Buffer.from('WebPush: info\0', 'utf8'), uaPublic, asPublic]);
+  const ikm = Buffer.from(hkdfSync('sha256', ecdhSecret, authSecret, keyInfo, 32));
+  const cek = Buffer.from(hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: aes128gcm\0', 'utf8'), 16));
+  const nonce = Buffer.from(hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: nonce\0', 'utf8'), 12));
+
+  const plaintext = Buffer.concat([Buffer.from(payloadJson, 'utf8'), Buffer.from([0x02])]);
+  const cipher = createCipheriv('aes-128-gcm', cek, nonce);
+  const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+  const authTag = cipher.getAuthTag();
+
+  const header = Buffer.alloc(16 + 4 + 1 + 65);
+  salt.copy(header, 0);
+  header.writeUInt32BE(4096, 16);
+  header.writeUInt8(asPublic.length, 20);
+  asPublic.copy(header, 21);
+
+  return Buffer.concat([header, encrypted, authTag]);
+}
+
+async function sendWebPush(subscription, payloadObj, vapid) {
+  const endpointUrl = new URL(subscription.endpoint);
+  if (endpointUrl.protocol !== 'https:') {
+    throw Object.assign(new Error('Push endpoint must use HTTPS'), { status: 400, expired: true });
+  }
+  const jwt = createVapidJwt({
+    audience: endpointUrl.origin,
+    subject: vapid.subject,
+    publicKeyB64Url: vapid.publicKey,
+    privateKeyB64Url: vapid.privateKey,
+  });
+  const body = encryptWebPushPayload(subscription, JSON.stringify(payloadObj));
+  const response = await fetch(subscription.endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `vapid t=${jwt}, k=${vapid.publicKey}`,
+      'Content-Encoding': 'aes128gcm',
+      'Content-Type': 'application/octet-stream',
+      'Content-Length': String(body.length),
+      TTL: '86400',
+      Urgency: 'high',
+    },
+    body,
+  });
+  if (response.status === 404 || response.status === 410) {
+    throw Object.assign(new Error(`Push subscription expired (${response.status})`), {
+      status: response.status,
+      expired: true,
+    });
+  }
+  if (!response.ok) {
+    const errBody = await response.text().catch(() => '');
+    throw Object.assign(new Error(`Web Push failed (${response.status}): ${errBody.slice(0, 120)}`), {
+      status: response.status,
+    });
+  }
+  return response.status;
+}
+
+function parsePushSubscriptions(prefs) {
+  const raw = prefs?.push_subscriptions;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(
+    (item) =>
+      item &&
+      typeof item === 'object' &&
+      typeof item.endpoint === 'string' &&
+      item.endpoint.startsWith('https://') &&
+      item.keys &&
+      typeof item.keys.p256dh === 'string' &&
+      typeof item.keys.auth === 'string',
+  );
+}
+
+function isStoredFileId(value) {
+  return typeof value === 'string' && value.length > 0 && !/^(https?:|data:|blob:)/.test(value);
 }
 
 // Node 22 Appwrite Function. Only accept executions from registered members.
@@ -53,24 +183,65 @@ export default async function main({ req, res, error }) {
   if (!apiKey) return res.json({ error: 'Server configuration error' }, 500);
   const privileged = { 'X-Appwrite-Key': apiKey };
   const asUser = { 'X-Appwrite-JWT': jwt };
-  const db = '/databases/' + encodeURIComponent(env.DATABASE_ID || 'm1_internal') + '/collections/';
-  async function api(path, auth, body) {
+  const databaseId = env.DATABASE_ID || 'm1_internal';
+  const bucketId = env.BUCKET_ID || 'm1_media';
+  const db = '/databases/' + encodeURIComponent(databaseId) + '/collections/';
+
+  async function api(path, auth, body, methodOverride) {
+    const method = methodOverride || (body !== undefined ? 'POST' : 'GET');
     const response = await fetch(endpoint + path, {
-      method: body ? 'POST' : 'GET', headers: { ...headers, ...auth },
-      body: body ? JSON.stringify(body) : undefined,
+      method,
+      headers: { ...headers, ...auth },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
     });
-    if (!response.ok) throw Object.assign(new Error('Appwrite request failed'), { status: response.status });
-    return response.json();
+    if (!response.ok) {
+      const text = await response.text().catch(() => '');
+      throw Object.assign(new Error(`Appwrite request failed (${response.status}): ${text.slice(0, 160)}`), {
+        status: response.status,
+      });
+    }
+    if (response.status === 204) return null;
+    const text = await response.text();
+    return text ? JSON.parse(text) : null;
   }
 
-  async function notifyRecipientByEmail({ ownerId, projectTitle, card }) {
+  async function listAllDocuments(collectionId, extraQueries = []) {
+    const all = [];
+    let cursor;
+    do {
+      const params = new URLSearchParams();
+      for (const q of extraQueries) params.append('queries[]', JSON.stringify(q));
+      params.append('queries[]', JSON.stringify({ method: 'limit', values: [100] }));
+      if (cursor) params.append('queries[]', JSON.stringify({ method: 'cursorAfter', values: [cursor] }));
+      const page = await api(db + encodeURIComponent(collectionId) + '/documents?' + params, privileged);
+      const docs = Array.isArray(page?.documents) ? page.documents : [];
+      all.push(...docs);
+      cursor = docs.length === 100 ? docs.at(-1)?.$id : undefined;
+    } while (cursor);
+    return all;
+  }
+
+  async function listAllUsers() {
+    const all = [];
+    let cursor;
+    do {
+      const params = new URLSearchParams();
+      params.append('queries[]', JSON.stringify({ method: 'limit', values: [100] }));
+      if (cursor) params.append('queries[]', JSON.stringify({ method: 'cursorAfter', values: [cursor] }));
+      const page = await api('/users?' + params, privileged);
+      const users = Array.isArray(page?.users) ? page.users : [];
+      all.push(...users);
+      cursor = users.length === 100 ? users.at(-1)?.$id : undefined;
+    } while (cursor);
+    return all;
+  }
+
+  async function notifyRecipientByEmail({ recipient, projectTitle, card }) {
     const useMessaging = env.USE_APPWRITE_MESSAGING === 'true';
     const resendKey = (env.RESEND_API_KEY || '').trim();
     const brevoKey = (env.BREVO_API_KEY || '').trim();
     const mailFrom = (env.MAIL_FROM || '').trim();
     if (!useMessaging && !(resendKey && mailFrom) && !(brevoKey && mailFrom)) return;
-
-    const recipient = await api('/users/' + encodeURIComponent(ownerId), privileged);
     if (!recipient?.email || recipient.status === false || recipient.prefs?.email_on_submission === false) return;
 
     const siteUrl = (env.SITE_URL || DEFAULT_SITE_URL).replace(/\/+$/, '');
@@ -83,7 +254,7 @@ export default async function main({ req, res, error }) {
         messageId,
         subject,
         content: html,
-        users: [ownerId],
+        users: [recipient.$id],
         html: true,
         draft: false,
       });
@@ -126,6 +297,56 @@ export default async function main({ req, res, error }) {
     }
   }
 
+  async function notifyRecipientByPush({ recipient, payload, ignorePreference = false }) {
+    const publicKey = (env.VAPID_PUBLIC_KEY || '').trim();
+    const privateKey = (env.VAPID_PRIVATE_KEY || '').trim();
+    const subject = (env.VAPID_SUBJECT || 'mailto:contact@m1infinitas.com').trim();
+    if (!publicKey || !privateKey) return { sent: 0, failed: 0, pruned: 0 };
+    if (!recipient || recipient.status === false) return { sent: 0, failed: 0, pruned: 0 };
+    if (!ignorePreference && recipient.prefs?.push_on_submission === false) {
+      return { sent: 0, failed: 0, pruned: 0 };
+    }
+
+    const subscriptions = parsePushSubscriptions(recipient.prefs);
+    if (subscriptions.length === 0) return { sent: 0, failed: 0, pruned: 0 };
+
+    const expiredEndpoints = new Set();
+    let sent = 0;
+    let failed = 0;
+
+    await Promise.all(
+      subscriptions.map(async (sub) => {
+        try {
+          await sendWebPush(sub, payload, { publicKey, privateKey, subject });
+          sent += 1;
+        } catch (pushErr) {
+          failed += 1;
+          if (pushErr?.expired) {
+            expiredEndpoints.add(sub.endpoint);
+          } else {
+            error('Web Push delivery failed: ' + (pushErr?.message || pushErr?.status || 'unknown'));
+          }
+        }
+      }),
+    );
+
+    if (expiredEndpoints.size > 0) {
+      const remaining = subscriptions.filter((sub) => !expiredEndpoints.has(sub.endpoint));
+      try {
+        await api(
+          '/users/' + encodeURIComponent(recipient.$id) + '/prefs',
+          privileged,
+          { prefs: { ...(recipient.prefs || {}), push_subscriptions: remaining } },
+          'PATCH',
+        );
+      } catch (pruneErr) {
+        error('Failed to prune expired push subscriptions: ' + (pruneErr?.message || 'unknown'));
+      }
+    }
+
+    return { sent, failed, pruned: expiredEndpoints.size };
+  }
+
   let input;
   try {
     input = req.bodyJson;
@@ -135,41 +356,188 @@ export default async function main({ req, res, error }) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     return res.json({ error: 'Invalid request body' }, 400);
   }
+
   try {
     const account = await api('/account', asUser);
-    if (!account.email) return res.json({ error: 'Registered account required' }, 403);
+    if (!account?.email) return res.json({ error: 'Registered account required' }, 403);
+
     if (input.action === 'counts') {
-      // Preferences are the original source of favorites, including pre-release saves.
       const counts = Object.create(null);
-      let cursor;
-      do {
-        const params = new URLSearchParams();
-        params.append('queries[]', JSON.stringify({ method: 'limit', values: [100] }));
-        if (cursor) params.append('queries[]', JSON.stringify({ method: 'cursorAfter', values: [cursor] }));
-        const { users } = await api('/users?' + params, privileged);
-        for (const user of users) {
-          if (!user.email || user.status === false) continue;
-          const ids = user.prefs?.favorite_project_ids;
-          if (Array.isArray(ids)) for (const id of new Set(ids)) {
+      const users = await listAllUsers();
+      for (const user of users) {
+        if (!user.email || user.status === false) continue;
+        const ids = user.prefs?.favorite_project_ids;
+        if (Array.isArray(ids)) {
+          for (const id of new Set(ids)) {
             if (typeof id === 'string') counts[id] = (counts[id] || 0) + 1;
           }
         }
-        cursor = users.length === 100 ? users.at(-1).$id : undefined;
-      } while (cursor);
+      }
       return res.json(counts);
     }
-    if (input.action !== 'send' || typeof input.projectId !== 'string' || !input.projectId) return res.json({}, 400);
+
+    if (input.action === 'testPush') {
+      const caller = await api('/users/' + encodeURIComponent(account.$id), privileged);
+      const result = await notifyRecipientByPush({
+        recipient: caller,
+        ignorePreference: true,
+        payload: {
+          title: 'M1 hub · 消息通知已开启',
+          body: '收件箱有新投递时，这里会第一时间弹出提醒。',
+          url: '/#/me?tab=inbox',
+          tag: 'm1-push-test',
+        },
+      });
+      return res.json(result);
+    }
+
+    if (input.action === 'deleteProject') {
+      if (typeof input.projectId !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(input.projectId)) {
+        return res.json({ error: 'Invalid projectId' }, 400);
+      }
+      const projectId = input.projectId;
+      const caller = await api('/users/' + encodeURIComponent(account.$id), privileged);
+      const isAdmin = Array.isArray(caller?.labels) && caller.labels.includes('admin');
+
+      let project;
+      try {
+        project = await api(db + 'projects/documents/' + encodeURIComponent(projectId), privileged);
+      } catch (err) {
+        if (err.status === 404) {
+          return res.json({ deleted: true, alreadyMissing: true, projectId });
+        }
+        throw err;
+      }
+
+      const isOwner = project?.owner_id === account.$id;
+      if (!isAdmin && !isOwner) {
+        return res.json({ error: 'Forbidden: only the owner or an admin can delete this project' }, 403);
+      }
+
+      const fileIdsToDelete = new Set();
+      if (isStoredFileId(project.cover_file_id)) {
+        fileIdsToDelete.add(project.cover_file_id);
+      }
+
+      // 1. Delete all updates tied to this project and collect their media file IDs.
+      const updates = await listAllDocuments('updates', [{ method: 'equal', attribute: 'project_id', values: [projectId] }]);
+      for (const update of updates) {
+        if (Array.isArray(update.file_ids)) {
+          for (const fid of update.file_ids) {
+            if (isStoredFileId(fid)) fileIdsToDelete.add(fid);
+          }
+        }
+        try {
+          await api(db + 'updates/documents/' + encodeURIComponent(update.$id), privileged, undefined, 'DELETE');
+        } catch (err) {
+          if (err.status !== 404) throw err;
+        }
+      }
+
+      // 2. Delete all project submissions tied to this project.
+      const submissions = await listAllDocuments('project_submissions', [
+        { method: 'equal', attribute: 'project_id', values: [projectId] },
+      ]);
+      for (const sub of submissions) {
+        try {
+          await api(db + 'project_submissions/documents/' + encodeURIComponent(sub.$id), privileged, undefined, 'DELETE');
+        } catch (err) {
+          if (err.status !== 404) throw err;
+        }
+      }
+
+      // 3. Delete project media files safely (never touch any user's profile avatar).
+      let deletedFiles = 0;
+      if (fileIdsToDelete.size > 0) {
+        const profiles = await listAllDocuments('profiles');
+        const protectedAvatars = new Set(
+          profiles.map((p) => p?.avatar_file_id).filter((fid) => isStoredFileId(fid)),
+        );
+        for (const fid of fileIdsToDelete) {
+          if (protectedAvatars.has(fid)) continue;
+          try {
+            await api(
+              '/storage/buckets/' + encodeURIComponent(bucketId) + '/files/' + encodeURIComponent(fid),
+              privileged,
+              undefined,
+              'DELETE',
+            );
+            deletedFiles += 1;
+          } catch (err) {
+            if (err.status !== 404) {
+              error(`Failed deleting project media ${fid}: ${err.message || err.status}`);
+            }
+          }
+        }
+      }
+
+      // 4. Remove the deleted project from any user's saved favorite_project_ids.
+      let cleanedFavorites = 0;
+      try {
+        const users = await listAllUsers();
+        for (const user of users) {
+          const favs = user?.prefs?.favorite_project_ids;
+          if (!Array.isArray(favs) || !favs.includes(projectId)) continue;
+          const nextFavs = favs.filter((id) => id !== projectId);
+          await api(
+            '/users/' + encodeURIComponent(user.$id) + '/prefs',
+            privileged,
+            { prefs: { ...(user.prefs || {}), favorite_project_ids: nextFavs } },
+            'PATCH',
+          );
+          cleanedFavorites += 1;
+        }
+      } catch (favErr) {
+        error('Failed cleaning favorite_project_ids: ' + (favErr?.message || favErr?.status || 'unknown'));
+      }
+
+      // 5. Finally delete the project document itself.
+      try {
+        await api(db + 'projects/documents/' + encodeURIComponent(projectId), privileged, undefined, 'DELETE');
+      } catch (err) {
+        if (err.status !== 404) throw err;
+      }
+
+      return res.json({
+        deleted: true,
+        projectId,
+        deletedBy: isAdmin && !isOwner ? 'admin' : 'owner',
+        deletedUpdates: updates.length,
+        deletedSubmissions: submissions.length,
+        deletedFiles,
+        cleanedFavorites,
+      });
+    }
+
+    if (input.action !== 'send' || typeof input.projectId !== 'string' || !input.projectId) {
+      return res.json({}, 400);
+    }
+
     const snapshot = input.snapshot;
     const limits = { name: 100, wechat: 100, bio: 4000, note: 500 };
-    if (!snapshot || typeof snapshot !== 'object'
-      || !Object.entries(limits).every(([key, limit]) => typeof snapshot[key] === 'string' && snapshot[key].length <= limit)
-      || !snapshot.name.trim() || !Array.isArray(snapshot.tags) || snapshot.tags.length > 100
-      || !snapshot.tags.every(tag => typeof tag === 'string' && tag.length <= 100)) return res.json({}, 400);
+    if (
+      !snapshot ||
+      typeof snapshot !== 'object' ||
+      !Object.entries(limits).every(([key, limit]) => typeof snapshot[key] === 'string' && snapshot[key].length <= limit) ||
+      !snapshot.name.trim() ||
+      !Array.isArray(snapshot.tags) ||
+      snapshot.tags.length > 100 ||
+      !snapshot.tags.every((tag) => typeof tag === 'string' && tag.length <= 100)
+    ) {
+      return res.json({}, 400);
+    }
+
     const project = await api(db + 'projects/documents/' + encodeURIComponent(input.projectId), asUser);
-    if (!project.owner_id || typeof project.owner_id !== 'string') return res.json({ error: 'Invalid project owner' }, 400);
+    if (!project.owner_id || typeof project.owner_id !== 'string') {
+      return res.json({ error: 'Invalid project owner' }, 400);
+    }
     if (project.status !== 'active') return res.json({ error: 'Project is not active' }, 403);
     if (project.owner_id === account.$id) return res.json({}, 403);
-    const documentId = createHash('sha256').update(JSON.stringify([account.$id, project.$id])).digest('hex').slice(0, 36);
+
+    const documentId = createHash('sha256')
+      .update(JSON.stringify([account.$id, project.$id]))
+      .digest('hex')
+      .slice(0, 36);
     const cleanCard = {
       name: snapshot.name.trim(),
       wechat: snapshot.wechat.trim(),
@@ -179,33 +547,55 @@ export default async function main({ req, res, error }) {
     };
     const projectTitle = typeof project.title === 'string' ? project.title.slice(0, 80) : '';
     const data = {
-      sender_id: account.$id, recipient_id: project.owner_id, project_id: project.$id,
+      sender_id: account.$id,
+      recipient_id: project.owner_id,
+      project_id: project.$id,
       project_title: projectTitle,
       snapshot: JSON.stringify(cleanCard),
     };
+
     let created = false;
     try {
       await api(db + 'project_submissions/documents', privileged, {
-        documentId, data, permissions: [account.$id, project.owner_id].map(id => 'read("user:' + id + '")'),
+        documentId,
+        data,
+        permissions: [account.$id, project.owner_id].map((id) => 'read("user:' + id + '")'),
       });
       created = true;
     } catch (err) {
       if (err.status !== 409) throw err;
     }
+
     if (created) {
       try {
-        await notifyRecipientByEmail({
-          ownerId: project.owner_id,
-          projectTitle,
-          card: cleanCard,
-        });
-      } catch (mailErr) {
-        error('Submission email notification failed: ' + (mailErr?.message || mailErr?.status || 'unknown'));
+        const recipient = await api('/users/' + encodeURIComponent(project.owner_id), privileged);
+        const [mailRes, pushRes] = await Promise.allSettled([
+          notifyRecipientByEmail({ recipient, projectTitle, card: cleanCard }),
+          notifyRecipientByPush({
+            recipient,
+            payload: {
+              title: `《${projectTitle || '未命名项目'}》收到新投递`,
+              body: `${cleanCard.name}${cleanCard.note ? `：${cleanCard.note.slice(0, 60)}` : ' 向你的项目投递了名片，点击查看'}`,
+              url: '/#/me?tab=inbox',
+              tag: `m1-submission-${project.$id}`,
+              badge: 1,
+            },
+          }),
+        ]);
+        if (mailRes.status === 'rejected') {
+          error('Submission email notification failed: ' + (mailRes.reason?.message || mailRes.reason?.status || 'unknown'));
+        }
+        if (pushRes.status === 'rejected') {
+          error('Submission push notification failed: ' + (pushRes.reason?.message || pushRes.reason?.status || 'unknown'));
+        }
+      } catch (notifyErr) {
+        error('Submission notification lookup failed: ' + (notifyErr?.message || notifyErr?.status || 'unknown'));
       }
     }
+
     return res.json({ sent: true });
   } catch (err) {
-    error('Project interaction failed (' + (err.status || 500) + ')');
+    error('Project interaction failed (' + (err.status || 500) + '): ' + (err.message || 'unknown'));
     return res.json({ error: 'Request failed' }, err.status || 500);
   }
 }

@@ -37,6 +37,7 @@ import {
 import { cn } from '@/lib/utils';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { deleteProject, updateProject } from '@/services/projects';
+import { submissionsKey } from '@/services/projectInteractions';
 import { deleteMedia, uploadMany } from '@/services/storage';
 import { listUpdatesByProject, saveProjectMediaRecord } from '@/services/updates';
 import type { Project } from '@/types/models';
@@ -183,6 +184,7 @@ export function EditProjectDrawer({
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['projects'] }),
         queryClient.invalidateQueries({ queryKey: membersDirectoryKey }),
+        queryClient.invalidateQueries({ queryKey: submissionsKey }),
       ]);
       toast.success(t('项目已删除'));
     } catch (error) {

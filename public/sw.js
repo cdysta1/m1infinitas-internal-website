@@ -5,7 +5,7 @@
 // - Same-origin /media/* images (non-Range): Cache-first in dedicated bounded media cache
 // - Cross-origin APIs (Appwrite) & Range video requests: Untouched (direct network)
 
-const SHELL_CACHE = 'm1-hub-shell-v2';
+const SHELL_CACHE = 'm1-hub-shell-v3';
 const MEDIA_CACHE = 'm1-hub-media-v1';
 const MAX_SHELL_ENTRIES = 80;
 const MAX_MEDIA_ENTRIES = 120;
@@ -159,4 +159,83 @@ self.addEventListener('fetch', (event) => {
       })(),
     );
   }
+});
+
+self.addEventListener('push', (event) => {
+  event.waitUntil(
+    (async () => {
+      let data = {
+        title: 'M1 hub · 新消息提醒',
+        body: '收件箱有新的项目投递，点击查看',
+        url: './#/me?tab=inbox',
+        tag: 'm1-inbox-notification',
+        badge: 1,
+      };
+      if (event.data) {
+        try {
+          const parsed = event.data.json();
+          if (parsed && typeof parsed === 'object') {
+            data = {
+              title: typeof parsed.title === 'string' && parsed.title ? parsed.title : data.title,
+              body: typeof parsed.body === 'string' && parsed.body ? parsed.body : data.body,
+              url: typeof parsed.url === 'string' && parsed.url ? parsed.url : data.url,
+              tag: typeof parsed.tag === 'string' && parsed.tag ? parsed.tag : data.tag,
+              badge: typeof parsed.badge === 'number' ? parsed.badge : data.badge,
+            };
+          }
+        } catch {
+          const text = event.data.text();
+          if (text) data.body = text;
+        }
+      }
+
+      if (typeof self.navigator !== 'undefined' && 'setAppBadge' in self.navigator && data.badge > 0) {
+        try {
+          await self.navigator.setAppBadge(data.badge);
+        } catch {
+          // Ignore badge errors on unsupported platforms.
+        }
+      }
+
+      await self.registration.showNotification(data.title, {
+        body: data.body,
+        icon: scopedPath('./icons/icon-192.png'),
+        badge: scopedPath('./icons/icon-192.png'),
+        tag: data.tag,
+        renotify: true,
+        data: { url: data.url },
+      });
+    })(),
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const rawUrl = event.notification?.data?.url || './#/me?tab=inbox';
+  const targetUrl = new URL(rawUrl, scopeUrl).toString();
+
+  event.waitUntil(
+    (async () => {
+      const windowClients = await self.clients.matchAll({
+        type: 'window',
+        includeUncontrolled: true,
+      });
+      for (const client of windowClients) {
+        if (client.url.startsWith(scopeUrl.origin)) {
+          if ('navigate' in client) {
+            try {
+              await client.navigate(targetUrl);
+            } catch {
+              // Ignore if browser blocks navigate on existing window.
+            }
+          }
+          if ('focus' in client) return client.focus();
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+      return undefined;
+    })(),
+  );
 });

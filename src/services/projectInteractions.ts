@@ -144,3 +144,22 @@ export async function sendSubmission(userId: string, projectId: string, card: Su
     project_title: project.title, created: new Date().toISOString(), card,
   } satisfies Submission));
 }
+
+export interface DeleteProjectCascadeResult {
+  deleted: boolean;
+  projectId: string;
+  deletedBy?: 'admin' | 'owner';
+  deletedUpdates?: number;
+  deletedSubmissions?: number;
+  deletedFiles?: number;
+  cleanedFavorites?: number;
+}
+
+export async function deleteProjectCascade(projectId: string): Promise<DeleteProjectCascadeResult> {
+  return execute<DeleteProjectCascadeResult>({ action: 'deleteProject', projectId });
+}
+
+export async function sendTestPush(): Promise<{ sent: number; failed: number; pruned: number }> {
+  if (env.demoMode) return { sent: 0, failed: 0, pruned: 0 };
+  return execute<{ sent: number; failed: number; pruned: number }>({ action: 'testPush' });
+}

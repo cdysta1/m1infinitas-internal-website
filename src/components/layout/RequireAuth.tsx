@@ -2,6 +2,7 @@ import { useI18n } from '@/app/I18nProvider';
 import { Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
 import { OnboardingGuide } from '@/components/onboarding/OnboardingGuide';
+import { NotificationPromptDialog } from '@/components/common/NotificationPromptDialog';
 import { buildAuthPath, readRedirectTarget } from '@/lib/redirect';
 
 // Route guard: bounce unauthenticated users to /login while preserving intent.
@@ -22,6 +23,7 @@ export function RequireAuth({ children }: { children: React.ReactNode }) {
     <>
       {children}
       <OnboardingGuide />
+      <NotificationPromptDialog />
     </>
   );
 }
