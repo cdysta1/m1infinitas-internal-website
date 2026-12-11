@@ -44,15 +44,9 @@ export default {
     const upstream = await fetch(upstreamUrl, {
       method: request.method,
       headers: upstreamHeaders,
-      cf: hasRange
-        ? undefined
-        : {
-            cacheEverything: true,
-            cacheTtlByStatus: {
-              '200-299': 31536000,
-              '300-599': 0,
-            },
-          },
+      // Do not use cf.cacheEverything on upstream Appwrite fetches (it can cache 4xx/5xx).
+      // Successful 200 responses are explicitly cached in caches.default below.
+      cf: { cacheTtlByStatus: { '100-599': -1 } },
     });
 
     if (!upstream.ok && upstream.status !== 206) {
