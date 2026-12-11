@@ -44,10 +44,15 @@ export default {
     const upstream = await fetch(upstreamUrl, {
       method: request.method,
       headers: upstreamHeaders,
-      cf: {
-        cacheEverything: !hasRange,
-        cacheTtl: 31536000,
-      },
+      cf: hasRange
+        ? undefined
+        : {
+            cacheEverything: true,
+            cacheTtlByStatus: {
+              '200-299': 31536000,
+              '300-599': 0,
+            },
+          },
     });
 
     if (!upstream.ok && upstream.status !== 206) {
