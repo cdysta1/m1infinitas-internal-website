@@ -16,9 +16,18 @@ function readOptional(name: string): string | undefined {
   return value && value !== '' ? value : undefined;
 }
 
+function resolveEndpoint(rawValue: string): string {
+  const trimmed = rawValue.trim().replace(/\/+$/, '');
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (typeof window !== 'undefined' && trimmed.startsWith('/')) {
+    return `${window.location.origin}${trimmed}`;
+  }
+  return trimmed;
+}
+
 export const env = {
   appwrite: {
-    endpoint: read('VITE_APPWRITE_ENDPOINT', 'https://cloud.appwrite.io/v1'),
+    endpoint: resolveEndpoint(read('VITE_APPWRITE_ENDPOINT', 'https://cloud.appwrite.io/v1')),
     projectId: read('VITE_APPWRITE_PROJECT_ID', demoMode ? 'demo' : undefined),
     databaseId: read('VITE_APPWRITE_DATABASE_ID', demoMode ? 'demo' : undefined),
     bucketId: read('VITE_APPWRITE_BUCKET_ID', demoMode ? 'demo' : undefined),

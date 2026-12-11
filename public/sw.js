@@ -5,7 +5,7 @@
 // - Same-origin /media/* images (non-Range): Cache-first in dedicated bounded media cache
 // - Cross-origin APIs (Appwrite) & Range video requests: Untouched (direct network)
 
-const SHELL_CACHE = 'm1-hub-shell-v1';
+const SHELL_CACHE = 'm1-hub-shell-v2';
 const MEDIA_CACHE = 'm1-hub-media-v1';
 const MAX_SHELL_ENTRIES = 80;
 const MAX_MEDIA_ENTRIES = 120;
@@ -65,7 +65,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   const pathname = url.pathname;
-  if (pathname === `${basePath}sw.js`) return;
+  if (pathname === `${basePath}sw.js` || pathname.startsWith('/v1/')) return;
 
   // 1. Navigation / HTML shell: Network-first so new deployments appear immediately
   if (request.mode === 'navigate' || pathname === basePath || pathname === `${basePath}index.html`) {
@@ -125,7 +125,11 @@ self.addEventListener('fetch', (event) => {
         const cached = await cache.match(request);
         if (cached) return cached;
         const fresh = await fetch(request);
-        if (fresh && fresh.ok && fresh.type === 'basic') {
+        const contentType = fresh.headers.get('content-type') || '';
+        const isValidAssetType =
+          (!pathname.endsWith('.js') || contentType.includes('javascript')) &&
+          (!pathname.endsWith('.css') || contentType.includes('css'));
+        if (fresh && fresh.ok && (fresh.type === 'basic' || fresh.type === 'cors') && isValidAssetType) {
           cache
             .put(request, fresh.clone())
             .then(() => trimCache(SHELL_CACHE, MAX_SHELL_ENTRIES))

@@ -4,7 +4,9 @@ import type { Profile, Project } from '@/types/models';
 
 const CACHE_PREFIX = 'm1:swr:v1:';
 const SESSION_KEY = `${CACHE_PREFIX}session`;
+const LAST_EMAIL_KEY = 'm1:auth:last-email';
 const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000;
+const SESSION_TTL_MS = 30 * DEFAULT_TTL_MS;
 
 interface CacheEnvelope<T> {
   savedAt: number;
@@ -47,8 +49,28 @@ export function removeCachedKey(key: string): void {
   }
 }
 
+export function readLastLoginEmail(): string {
+  if (typeof localStorage === 'undefined') return '';
+  try {
+    return localStorage.getItem(LAST_EMAIL_KEY)?.trim() ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function writeLastLoginEmail(email: string): void {
+  if (typeof localStorage === 'undefined') return;
+  const trimmed = email.trim();
+  if (!trimmed) return;
+  try {
+    localStorage.setItem(LAST_EMAIL_KEY, trimmed);
+  } catch {
+    // Ignore storage failures.
+  }
+}
+
 export function readCachedSession(): Models.User<Models.Preferences> | null {
-  const cached = readEnvelope<Models.User<Models.Preferences>>(SESSION_KEY, 7 * DEFAULT_TTL_MS);
+  const cached = readEnvelope<Models.User<Models.Preferences>>(SESSION_KEY, SESSION_TTL_MS);
   if (!cached || typeof cached.$id !== 'string' || !cached.$id) return null;
   return cached;
 }
@@ -81,7 +103,7 @@ export function patchCachedSessionPrefs(patch: Record<string, unknown>): void {
 }
 
 export function readCachedProfile(userId: string): Profile | null {
-  const cached = readEnvelope<Profile>(`${CACHE_PREFIX}profile:${userId}`, 7 * DEFAULT_TTL_MS);
+  const cached = readEnvelope<Profile>(`${CACHE_PREFIX}profile:${userId}`, SESSION_TTL_MS);
   return cached && cached.$id === userId && typeof cached.name === 'string' ? cached : null;
 }
 

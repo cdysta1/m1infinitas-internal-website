@@ -46,6 +46,21 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   </React.StrictMode>,
 );
 
+if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', (event) => {
+    event.preventDefault();
+    try {
+      const key = 'm1:preload-reload-at';
+      const last = Number(sessionStorage.getItem(key) || '0');
+      if (Date.now() - last < 15_000) return;
+      sessionStorage.setItem(key, String(Date.now()));
+    } catch {
+      // Proceed even if sessionStorage is unavailable.
+    }
+    window.location.reload();
+  });
+}
+
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     const base = import.meta.env.BASE_URL || '/';

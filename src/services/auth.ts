@@ -1,6 +1,7 @@
 import { ID, Models } from 'appwrite';
 import { account } from '@/lib/appwrite';
 import { env } from '@/lib/env';
+import { writeLastLoginEmail } from '@/lib/localCache';
 import { createProfile } from './profiles';
 import { demoUser } from '@/demo/store';
 import { waitForAccountPreferenceWrites } from '@/services/preferences';
@@ -59,6 +60,7 @@ export async function register(input: RegisterInput): Promise<Models.User<Models
 
   // Wait for the session cookie to be usable before any authenticated call.
   const user = await settleSession();
+  writeLastLoginEmail(input.email);
 
   try {
     await createProfile(userId, {
@@ -75,10 +77,24 @@ export async function register(input: RegisterInput): Promise<Models.User<Models
   return user;
 }
 
+function isSessionAlreadyActiveError(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null) return false;
+  const type = (err as { type?: unknown }).type;
+  return type === 'user_session_already_exists';
+}
+
 export async function login(email: string, password: string): Promise<Models.User<Models.Preferences>> {
   if (env.demoMode) return demoUser;
-  await account.createEmailPasswordSession(email, password);
-  return settleSession();
+  try {
+    await account.createEmailPasswordSession(email, password);
+  } catch (err) {
+    if (!isSessionAlreadyActiveError(err)) throw err;
+    await account.deleteSession('current').catch(() => undefined);
+    await account.createEmailPasswordSession(email, password);
+  }
+  const user = await settleSession();
+  writeLastLoginEmail(email);
+  return user;
 }
 
 export async function logout(): Promise<void> {

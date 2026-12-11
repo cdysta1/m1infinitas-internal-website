@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useAuth } from '@/hooks/useAuth';
+import { readLastLoginEmail } from '@/lib/localCache';
 import { buildAuthPath, readRedirectTarget } from '@/lib/redirect';
 import { isAppwriteUnauthorized } from '@/services/auth';
 import { LanguageSwitcher } from '@/components/common/LanguageSwitcher';
@@ -17,7 +18,7 @@ export function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useState(() => readLastLoginEmail());
   const [password, setPassword] = useState('');
   const [pending, setPending] = useState(false);
 
@@ -57,13 +58,17 @@ export function LoginPage() {
           <p className="mt-1 text-sm text-muted-foreground">{t('内部协作平台 · 邀请制')}</p>
         </div>
 
-        <form onSubmit={onSubmit} className="space-y-4">
+        <form onSubmit={onSubmit} method="post" autoComplete="on" className="space-y-4">
           <div className="space-y-1.5">
             <Label htmlFor="email">{t('邮箱')}</Label>
             <Input
               id="email"
+              name="email"
               type="email"
-              autoComplete="email"
+              autoComplete="username"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
               inputMode="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
@@ -76,6 +81,7 @@ export function LoginPage() {
             <Label htmlFor="password">{t('密码')}</Label>
             <Input
               id="password"
+              name="password"
               type="password"
               autoComplete="current-password"
               value={password}

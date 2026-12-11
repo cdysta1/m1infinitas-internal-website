@@ -344,6 +344,9 @@ export const EN_MESSAGES: Record<string, string> = {
   '配置缺失': 'Configuration missing',
   '缺少环境变量: {names}': 'Missing environment variables: {names}',
   '请检查 .env 或 GitHub Actions Secrets。': 'Check .env or GitHub Actions Secrets.',
+  '页面加载受阻': 'Page could not load',
+  '可能是网络波动或站点刚发布了新版本，点下面按钮刷新即可恢复。': 'This is usually caused by a brief network drop or a fresh site update. Reload to recover.',
+  '重新加载': 'Reload page',
 };
 
 export function translate(language: Language, message: string, values: MessageValues = {}): string {
