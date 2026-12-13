@@ -160,3 +160,64 @@ export function searchMembers(members: MemberDirectoryEntry[], query: string): M
     .sort((a, b) => a.rank - b.rank)
     .map(({ member }) => member);
 }
+
+function normalizeClaimToken(value: string): string {
+  return value
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[\s_·•-]+/g, '')
+    .trim();
+}
+
+export interface MemberClaimMatch {
+  member: MemberDirectoryEntry;
+  reason: 'email' | 'name';
+}
+
+export function findMatchingUnboundMembers(
+  members: MemberDirectoryEntry[],
+  identity: { email?: string | null; names: Array<string | null | undefined> },
+): MemberClaimMatch[] {
+  const normEmail = (identity.email || '').trim().toLowerCase();
+  const candidateTokens = new Set<string>();
+  for (const raw of identity.names) {
+    if (!raw) continue;
+    const token = normalizeClaimToken(raw);
+    if (token.length >= 2) candidateTokens.add(token);
+  }
+
+  const matches: MemberClaimMatch[] = [];
+  for (const member of members) {
+    if (member.accountId) continue;
+
+    if (
+      normEmail &&
+      member.meta.contacts.some(
+        (contact) => contact.kind === 'email' && contact.value.trim().toLowerCase() === normEmail,
+      )
+    ) {
+      matches.push({ member, reason: 'email' });
+      continue;
+    }
+
+    const cardTokens = new Set<string>();
+    const addToken = (raw: string) => {
+      const token = normalizeClaimToken(raw);
+      if (token.length >= 2) cardTokens.add(token);
+    };
+    addToken(member.profile.name);
+    for (const part of member.profile.name.split(/\s+/)) {
+      addToken(part);
+    }
+    for (const alias of member.aliases) {
+      addToken(alias);
+    }
+
+    const matchedByName = Array.from(candidateTokens).some((t) => cardTokens.has(t));
+    if (matchedByName) {
+      matches.push({ member, reason: 'name' });
+    }
+  }
+  return matches;
+}

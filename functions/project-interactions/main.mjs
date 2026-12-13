@@ -172,6 +172,70 @@ function isStoredFileId(value) {
   return typeof value === 'string' && value.length > 0 && !/^(https?:|data:|blob:)/.test(value);
 }
 
+function normalizeMemberToken(value) {
+  return String(value ?? '')
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[\s_·•\-]+/g, '')
+    .trim();
+}
+
+function extractEmailsFromContacts(rawContacts) {
+  let list = [];
+  if (Array.isArray(rawContacts)) {
+    list = rawContacts;
+  } else if (typeof rawContacts === 'string' && rawContacts.trim()) {
+    try {
+      const parsed = JSON.parse(rawContacts);
+      if (Array.isArray(parsed)) list = parsed;
+    } catch {
+      return [];
+    }
+  }
+  const emails = [];
+  for (const item of list) {
+    if (item && typeof item === 'object' && item.kind === 'email' && typeof item.value === 'string') {
+      const trimmed = item.value.trim().toLowerCase();
+      if (trimmed) emails.push(trimmed);
+    }
+  }
+  return emails;
+}
+
+function matchMemberCard({ memberRow, userEmail, candidateNames }) {
+  const normUserEmail = String(userEmail || '').trim().toLowerCase();
+  if (normUserEmail) {
+    const cardEmails = extractEmailsFromContacts(memberRow.contacts);
+    if (cardEmails.includes(normUserEmail)) {
+      return { matched: true, reason: 'email' };
+    }
+  }
+
+  const cardTokens = new Set();
+  const addToken = (raw) => {
+    const token = normalizeMemberToken(raw);
+    if (token.length >= 2) cardTokens.add(token);
+  };
+  addToken(memberRow.name);
+  for (const part of String(memberRow.name || '').split(/\s+/)) {
+    addToken(part);
+  }
+  if (Array.isArray(memberRow.aliases)) {
+    for (const alias of memberRow.aliases) {
+      addToken(alias);
+    }
+  }
+
+  for (const rawCandidate of candidateNames) {
+    const token = normalizeMemberToken(rawCandidate);
+    if (token.length >= 2 && cardTokens.has(token)) {
+      return { matched: true, reason: 'name' };
+    }
+  }
+  return { matched: false, reason: null };
+}
+
 // Node 22 Appwrite Function. Only accept executions from registered members.
 export default async function main({ req, res, error }) {
   const env = process.env;
@@ -389,6 +453,141 @@ export default async function main({ req, res, error }) {
         },
       });
       return res.json(result);
+    }
+
+    if (input.action === 'claimMemberCard') {
+      if (typeof input.memberId !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(input.memberId)) {
+        return res.json({ error: 'Invalid memberId' }, 400);
+      }
+      const memberId = input.memberId;
+      const allMembers = await listAllDocuments('members');
+      const existingBound = allMembers.find((row) => row.bound_user_id === account.$id);
+      if (existingBound) {
+        return res.json({ error: 'already_bound', memberId: existingBound.$id }, 409);
+      }
+      const target = allMembers.find((row) => row.$id === memberId);
+      if (!target) {
+        return res.json({ error: 'member_not_found' }, 404);
+      }
+      if (target.bound_user_id) {
+        return res.json({ error: 'card_already_claimed' }, 409);
+      }
+
+      let profileDoc = null;
+      try {
+        profileDoc = await api(db + 'profiles/documents/' + encodeURIComponent(account.$id), privileged);
+      } catch (profileErr) {
+        if (profileErr.status !== 404) throw profileErr;
+      }
+
+      const candidateNames = [profileDoc?.name, account.name].filter(
+        (v) => typeof v === 'string' && v.trim().length > 0,
+      );
+      const match = matchMemberCard({
+        memberRow: target,
+        userEmail: account.email,
+        candidateNames,
+      });
+      if (!match.matched) {
+        return res.json({ error: 'match_required' }, 403);
+      }
+
+      await api(
+        db + 'members/documents/' + encodeURIComponent(memberId),
+        privileged,
+        { data: { bound_user_id: account.$id } },
+        'PATCH',
+      );
+      return res.json({
+        claimed: true,
+        memberId,
+        matchedBy: match.reason,
+      });
+    }
+
+    if (input.action === 'adminListBindings') {
+      const caller = await api('/users/' + encodeURIComponent(account.$id), privileged);
+      const isAdmin = Array.isArray(caller?.labels) && caller.labels.includes('admin');
+      if (!isAdmin) return res.json({ error: 'Forbidden' }, 403);
+
+      const [users, profiles, members] = await Promise.all([
+        listAllUsers(),
+        listAllDocuments('profiles'),
+        listAllDocuments('members'),
+      ]);
+      const profileById = new Map(profiles.map((p) => [p.$id, p]));
+      const cleanUsers = users
+        .filter((u) => u && u.email && u.status !== false)
+        .map((u) => {
+          const p = profileById.get(u.$id);
+          return {
+            id: u.$id,
+            name: (p?.name || u.name || u.email.split('@')[0] || '').trim(),
+            email: u.email,
+            wechat: typeof p?.wechat === 'string' ? p.wechat : '',
+            isAdmin: Array.isArray(u.labels) && u.labels.includes('admin'),
+          };
+        });
+      const cleanMembers = members
+        .map((m) => ({
+          id: m.$id,
+          name: m.name || m.$id,
+          aliases: Array.isArray(m.aliases) ? m.aliases : [],
+          boundUserId: typeof m.bound_user_id === 'string' && m.bound_user_id ? m.bound_user_id : null,
+          priority: typeof m.priority === 'number' ? m.priority : null,
+        }))
+        .sort((a, b) => (a.priority ?? 999999) - (b.priority ?? 999999) || a.name.localeCompare(b.name, 'zh-CN'));
+
+      return res.json({ users: cleanUsers, members: cleanMembers });
+    }
+
+    if (input.action === 'adminSetMemberBinding') {
+      const caller = await api('/users/' + encodeURIComponent(account.$id), privileged);
+      const isAdmin = Array.isArray(caller?.labels) && caller.labels.includes('admin');
+      if (!isAdmin) return res.json({ error: 'Forbidden' }, 403);
+
+      if (typeof input.memberId !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(input.memberId)) {
+        return res.json({ error: 'Invalid memberId' }, 400);
+      }
+      const nextUserId =
+        input.userId === null || input.userId === ''
+          ? null
+          : typeof input.userId === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(input.userId)
+            ? input.userId
+            : undefined;
+      if (nextUserId === undefined) {
+        return res.json({ error: 'Invalid userId' }, 400);
+      }
+
+      const memberId = input.memberId;
+      const allMembers = await listAllDocuments('members');
+      const target = allMembers.find((row) => row.$id === memberId);
+      if (!target) {
+        return res.json({ error: 'member_not_found' }, 404);
+      }
+
+      if (nextUserId) {
+        await api('/users/' + encodeURIComponent(nextUserId), privileged);
+        // Keep 1-to-1 binding invariant: unbind any other card previously linked to this user.
+        for (const row of allMembers) {
+          if (row.$id !== memberId && row.bound_user_id === nextUserId) {
+            await api(
+              db + 'members/documents/' + encodeURIComponent(row.$id),
+              privileged,
+              { data: { bound_user_id: null } },
+              'PATCH',
+            );
+          }
+        }
+      }
+
+      await api(
+        db + 'members/documents/' + encodeURIComponent(memberId),
+        privileged,
+        { data: { bound_user_id: nextUserId } },
+        'PATCH',
+      );
+      return res.json({ updated: true, memberId, userId: nextUserId });
     }
 
     if (input.action === 'deleteProject') {

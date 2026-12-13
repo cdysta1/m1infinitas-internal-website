@@ -76,7 +76,19 @@ function parseSnapshot(raw: string): SubmissionCard {
 async function execute<T>(data: object): Promise<T> {
   const run = await functions.createExecution('project-interactions', JSON.stringify(data));
   if (run.status !== 'completed' || run.responseStatusCode !== 200 || !run.responseBody) {
-    throw new Error('Project interaction failed');
+    let serverError = '';
+    if (run.responseBody) {
+      try {
+        const parsed = JSON.parse(run.responseBody) as { error?: unknown };
+        if (typeof parsed?.error === 'string') serverError = parsed.error;
+      } catch {
+        // Ignore non-JSON error bodies.
+      }
+    }
+    throw Object.assign(new Error(serverError || 'Project interaction failed'), {
+      code: run.responseStatusCode,
+      serverError,
+    });
   }
   return JSON.parse(run.responseBody) as T;
 }
@@ -162,4 +174,55 @@ export async function deleteProjectCascade(projectId: string): Promise<DeletePro
 export async function sendTestPush(): Promise<{ sent: number; failed: number; pruned: number }> {
   if (env.demoMode) return { sent: 0, failed: 0, pruned: 0 };
   return execute<{ sent: number; failed: number; pruned: number }>({ action: 'testPush' });
+}
+
+export interface ClaimMemberCardResult {
+  claimed: boolean;
+  memberId: string;
+  matchedBy: 'email' | 'name';
+}
+
+export async function claimMemberCard(memberId: string): Promise<ClaimMemberCardResult> {
+  if (env.demoMode) return { claimed: true, memberId, matchedBy: 'name' };
+  return execute<ClaimMemberCardResult>({ action: 'claimMemberCard', memberId });
+}
+
+export interface AdminBindingUser {
+  id: string;
+  name: string;
+  email: string;
+  wechat: string;
+  isAdmin: boolean;
+}
+
+export interface AdminBindingMember {
+  id: string;
+  name: string;
+  aliases: string[];
+  boundUserId: string | null;
+  priority: number | null;
+}
+
+export interface AdminBindingsPayload {
+  users: AdminBindingUser[];
+  members: AdminBindingMember[];
+}
+
+export const adminBindingsKey = ['admin', 'member-bindings'] as const;
+
+export async function adminListMemberBindings(): Promise<AdminBindingsPayload> {
+  if (env.demoMode) return { users: [], members: [] };
+  return execute<AdminBindingsPayload>({ action: 'adminListBindings' });
+}
+
+export async function adminSetMemberBinding(
+  memberId: string,
+  userId: string | null,
+): Promise<{ updated: boolean; memberId: string; userId: string | null }> {
+  if (env.demoMode) return { updated: true, memberId, userId };
+  return execute<{ updated: boolean; memberId: string; userId: string | null }>({
+    action: 'adminSetMemberBinding',
+    memberId,
+    userId,
+  });
 }

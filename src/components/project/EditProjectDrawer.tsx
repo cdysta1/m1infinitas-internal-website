@@ -1,7 +1,7 @@
 import { useI18n } from '@/app/I18nProvider';
-import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Loader2, X } from 'lucide-react';
+import { Loader2, RotateCcw, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { SmartImage } from '@/components/common/SmartImage';
 import { ImagePicker, type PickedImage } from '@/components/compose/ImagePicker';
@@ -29,6 +29,15 @@ import {
   MAX_IMAGES_PER_POST,
   MAX_PROJECT_SUMMARY_LENGTH,
 } from '@/lib/constants';
+import {
+  deleteProjectDraft,
+  editDraftKey,
+  hydrateDraftFiles,
+  prepareDraftFiles,
+  readProjectDraft,
+  writeProjectDraft,
+  type EditProjectDraft,
+} from '@/lib/draftStore';
 import { buildPreviewUrl, isImageFile, isVideoFile } from '@/lib/media';
 import {
   collectProjectMediaAssets,
@@ -81,6 +90,11 @@ function canDeleteStoredMedia(source: string): boolean {
   return !/^(https?:|data:|blob:)/.test(source);
 }
 
+function formatDraftClock(ts: number): string {
+  const d = new Date(ts);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
 export function EditProjectDrawer({
   project,
   trigger,
@@ -89,6 +103,7 @@ export function EditProjectDrawer({
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const initializedProjectRef = useRef<string | null>(null);
+  const [readyProjectId, setReadyProjectId] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [summary, setSummary] = useState('');
@@ -99,9 +114,13 @@ export function EditProjectDrawer({
   newImagesRef.current = newImages;
   const [status, setStatus] = useState(project.status);
   const [disclose, setDisclose] = useState(false);
+  const [restoredAt, setRestoredAt] = useState<number | null>(null);
+  const [draftSavedAt, setDraftSavedAt] = useState<number | null>(null);
+  const [omittedMediaCount, setOmittedMediaCount] = useState(0);
   const navigate = useNavigate();
   const location = useLocation();
   const [saving, setSaving] = useState(false);
+  const draftKey = user?.$id ? editDraftKey(user.$id, project.$id) : null;
 
   useEffect(() => () => {
     newImagesRef.current.forEach((image) => URL.revokeObjectURL(image.previewUrl));
@@ -131,6 +150,10 @@ export function EditProjectDrawer({
   useEffect(() => {
     if (!open) {
       initializedProjectRef.current = null;
+      setReadyProjectId(null);
+      setRestoredAt(null);
+      setDraftSavedAt(null);
+      setOmittedMediaCount(0);
       setNewImages((previous) => {
         previous.forEach((image) => URL.revokeObjectURL(image.previewUrl));
         return [];
@@ -141,15 +164,66 @@ export function EditProjectDrawer({
       return;
     }
 
-    setDisclose(false);
-    setStatus(project.status);
-    setTitle(project.title);
-    setSummary(project.summary);
-    setExistingMedia(loadedMedia);
-    setInitialMedia(loadedMedia);
-    setNewImages([]);
-    initializedProjectRef.current = project.$id;
-  }, [loadedMedia, mediaQuery.isSuccess, open, project]);
+    let cancelled = false;
+    const applyLiveDefaults = () => {
+      setDisclose(false);
+      setStatus(project.status);
+      setTitle(project.title);
+      setSummary(project.summary);
+      setExistingMedia(loadedMedia);
+      setInitialMedia(loadedMedia);
+      setNewImages((previous) => {
+        previous.forEach((image) => URL.revokeObjectURL(image.previewUrl));
+        return [];
+      });
+      setRestoredAt(null);
+      setDraftSavedAt(null);
+      setOmittedMediaCount(0);
+      initializedProjectRef.current = project.$id;
+      setReadyProjectId(project.$id);
+    };
+
+    if (!draftKey) {
+      applyLiveDefaults();
+      return;
+    }
+
+    void readProjectDraft<EditProjectDraft>(draftKey).then((draft) => {
+      if (cancelled) return;
+      if (!draft || draft.projectId !== project.$id) {
+        applyLiveDefaults();
+        return;
+      }
+      const validIds = new Set(loadedMedia.map((a) => a.id));
+      const restoredExisting = Array.isArray(draft.existingMedia)
+        ? draft.existingMedia.filter((a) => validIds.has(a.id))
+        : loadedMedia;
+      const restoredFiles = hydrateDraftFiles(draft.newFiles);
+      const restoredNewImages = restoredFiles.map<PickedImage>((file) => ({
+        file,
+        previewUrl: URL.createObjectURL(file),
+      }));
+      setInitialMedia(loadedMedia);
+      setExistingMedia(restoredExisting);
+      setNewImages((previous) => {
+        previous.forEach((image) => URL.revokeObjectURL(image.previewUrl));
+        return restoredNewImages;
+      });
+      setTitle(draft.title);
+      setSummary(draft.summary);
+      setStatus(draft.status === 'done' ? 'done' : 'active');
+      setDisclose(Boolean(project.is_anonymous && draft.disclose));
+      setRestoredAt(draft.updatedAt);
+      setDraftSavedAt(draft.updatedAt);
+      setOmittedMediaCount(draft.omittedMediaCount ?? 0);
+      initializedProjectRef.current = project.$id;
+      setReadyProjectId(project.$id);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [draftKey, loadedMedia, mediaQuery.isSuccess, open, project]);
 
   const totalMedia = existingMedia.length + newImages.length;
   const existingCoverIndex = existingMedia.findIndex((asset) => asset.kind === 'image');
@@ -161,6 +235,95 @@ export function EditProjectDrawer({
     summary.trim() !== project.summary ||
     newImages.length > 0 ||
     !sameMediaList(existingMedia, initialMedia);
+
+  const latestDraftSnapshotRef = useRef({
+    dirty,
+    title,
+    summary,
+    status,
+    disclose,
+    existingMedia,
+    newImages,
+  });
+  latestDraftSnapshotRef.current = {
+    dirty,
+    title,
+    summary,
+    status,
+    disclose,
+    existingMedia,
+    newImages,
+  };
+
+  const persistDraftNow = useCallback(async () => {
+    if (!draftKey || readyProjectId !== project.$id || saving) return;
+    const snap = latestDraftSnapshotRef.current;
+    if (!snap.dirty) {
+      await deleteProjectDraft(draftKey);
+      setDraftSavedAt(null);
+      setRestoredAt(null);
+      setOmittedMediaCount(0);
+      return;
+    }
+    const { stored, omittedCount } = prepareDraftFiles(snap.newImages.map((img) => img.file));
+    const now = Date.now();
+    await writeProjectDraft({
+      key: draftKey,
+      kind: 'edit',
+      projectId: project.$id,
+      updatedAt: now,
+      title: snap.title,
+      summary: snap.summary,
+      status: snap.status,
+      disclose: snap.disclose,
+      existingMedia: snap.existingMedia,
+      newFiles: stored,
+      omittedMediaCount: omittedCount,
+    });
+    setDraftSavedAt(now);
+    setOmittedMediaCount(omittedCount);
+  }, [draftKey, project.$id, readyProjectId, saving]);
+
+  useEffect(() => {
+    if (!open || readyProjectId !== project.$id || !draftKey || saving) return;
+    const timer = window.setTimeout(() => {
+      void persistDraftNow();
+    }, 320);
+    return () => window.clearTimeout(timer);
+  }, [dirty, disclose, draftKey, existingMedia, newImages, open, persistDraftNow, project.$id, readyProjectId, saving, status, summary, title]);
+
+  useEffect(() => {
+    if (!open || !draftKey || readyProjectId !== project.$id) return;
+    const flush = () => {
+      void persistDraftNow();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', flush);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', flush);
+    };
+  }, [draftKey, open, persistDraftNow, project.$id, readyProjectId]);
+
+  const discardDraft = async () => {
+    if (draftKey) await deleteProjectDraft(draftKey);
+    setDisclose(false);
+    setStatus(project.status);
+    setTitle(project.title);
+    setSummary(project.summary);
+    setExistingMedia(initialMedia);
+    setNewImages((previous) => {
+      previous.forEach((image) => URL.revokeObjectURL(image.previewUrl));
+      return [];
+    });
+    setRestoredAt(null);
+    setDraftSavedAt(null);
+    setOmittedMediaCount(0);
+    toast.success(t('已放弃本地草稿并还原'));
+  };
   const canSave =
     Boolean(user) &&
     title.trim().length > 0 &&
@@ -178,6 +341,7 @@ export function EditProjectDrawer({
     setSaving(true);
     try {
       await deleteProject(project.$id);
+      if (draftKey) await deleteProjectDraft(draftKey);
       setOpen(false);
       queryClient.removeQueries({ queryKey: projectDetailKey(project.$id) });
       if (location.pathname === '/projects/' + project.$id) navigate('/', { replace: true });
@@ -257,6 +421,9 @@ export function EditProjectDrawer({
         queryClient.invalidateQueries({ queryKey: membersDirectoryKey }),
       ]);
 
+      if (draftKey) await deleteProjectDraft(draftKey);
+      setRestoredAt(null);
+      setDraftSavedAt(null);
       toast.success(t('项目已更新'));
       setOpen(false);
     } catch (error) {
@@ -271,7 +438,10 @@ export function EditProjectDrawer({
     <Drawer
       open={open}
       onOpenChange={(nextOpen) => {
-        if (!saving) setOpen(nextOpen);
+        if (!saving) {
+          if (!nextOpen) void persistDraftNow();
+          setOpen(nextOpen);
+        }
       }}
     >
       <DrawerTrigger asChild>{trigger}</DrawerTrigger>
@@ -301,13 +471,32 @@ export function EditProjectDrawer({
           </div>
         ) : mediaQuery.isError ? (
           <div className="rounded-sm border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">{t('项目资料加载失败，请关闭后重试。')}</div>
-        ) : initializedProjectRef.current !== project.$id ? (
+        ) : readyProjectId !== project.$id ? (
           <div className="flex min-h-56 items-center justify-center text-muted-foreground">
             <Loader2 className="h-5 w-5 animate-spin" />
             <span className="sr-only">{t('正在整理项目资料')}</span>
           </div>
         ) : (
           <div className="space-y-6">
+            {(restoredAt || draftSavedAt) && (
+              <div className="flex items-center justify-between gap-2 rounded-xl bg-muted/60 px-3 py-2 text-[11px] text-muted-foreground">
+                <span className="truncate">
+                  {restoredAt
+                    ? t('已自动恢复本地离线草稿（{time}）', { time: formatDraftClock(restoredAt) })
+                    : t('草稿已自动保存在本机（{time}）', { time: formatDraftClock(draftSavedAt!) })}
+                  {omittedMediaCount > 0 ? ` · ${t('超大视频未缓存在本地，请重新选择')}` : ''}
+                </span>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void discardDraft()}
+                  className="inline-flex shrink-0 items-center gap-1 font-medium text-foreground/80 underline-offset-4 hover:text-foreground hover:underline disabled:opacity-50"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  {t('放弃并还原')}
+                </button>
+              </div>
+            )}
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-4">
                 <Label>{t('现有媒体')}</Label>
