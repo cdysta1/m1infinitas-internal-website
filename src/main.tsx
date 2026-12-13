@@ -48,15 +48,16 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
 
 if (typeof window !== 'undefined') {
   window.addEventListener('vite:preloadError', (event) => {
-    event.preventDefault();
     try {
       const key = 'm1:preload-reload-at';
       const last = Number(sessionStorage.getItem(key) || '0');
+      // Only preventDefault when we actually reload; otherwise let lazyWithRetry retry cleanly.
       if (Date.now() - last < 15_000) return;
       sessionStorage.setItem(key, String(Date.now()));
     } catch {
       // Proceed even if sessionStorage is unavailable.
     }
+    event.preventDefault();
     window.location.reload();
   });
 }
