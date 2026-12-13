@@ -24,9 +24,10 @@ const ALLOWED_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif', 'mp4', 'mov']
 function resolveExtension(original: File): string {
   const fromMime = MIME_TO_EXT[original.type.toLowerCase()];
   const dotIdx = original.name.lastIndexOf('.');
-  const fromName = dotIdx > 0 ? original.name.slice(dotIdx + 1).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) : '';
+  const rawName = dotIdx > 0 ? original.name.slice(dotIdx + 1).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) : '';
+  const fromName = rawName === 'jpeg' ? 'jpg' : rawName;
   if (fromName && ALLOWED_EXTS.has(fromName)) {
-    if (!fromMime || fromName === fromMime || (fromMime === 'jpg' && fromName === 'jpeg')) {
+    if (!fromMime || fromName === fromMime) {
       return fromName;
     }
   }

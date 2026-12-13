@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Camera, CheckCircle2, Copy, Heart, Layers, Loader2, LogOut, Mail, Pencil, RotateCcw } from 'lucide-react';
@@ -46,7 +46,7 @@ import {
 } from '@/services/pushNotifications';
 import { isAdminUser } from '@/lib/admin';
 import { uploadMedia } from '@/services/storage';
-import { buildPreviewUrl, getAvatarUrl } from '@/lib/media';
+import { buildPreviewUrl, getAvatarUrl, isImageFile } from '@/lib/media';
 import { requestGalleryScrollRestore } from '@/lib/galleryScroll';
 import { cn, formatRelativeTime } from '@/lib/utils';
 import { translateMemberLabel } from '@/i18n/memberLabels';
@@ -131,7 +131,6 @@ export function MePage() {
   const [pushNotify, setPushNotify] = useState(() => readPushNotificationPref(user));
   const [pushPermission, setPushPermission] = useState(() => getNotificationPermission());
   const [savingPushNotify, setSavingPushNotify] = useState(false);
-  const avatarInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setEmailNotify(readEmailNotificationPref(user));
@@ -230,7 +229,7 @@ export function MePage() {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
+    if (!isImageFile(file)) {
       toast.error(t('请选择图片'));
       return;
     }
@@ -448,18 +447,27 @@ export function MePage() {
         {/* Soft Borderless Identity Surface */}
         <header className="flex flex-col gap-5 rounded-2xl bg-muted/45 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
           <div className="flex min-w-0 items-center gap-4">
-            <button
-              type="button"
-              onClick={() => avatarInputRef.current?.click()}
-              className="group relative shrink-0"
-              aria-label={t('更换头像')}
-              disabled={uploadingAvatar}
+            <label
+              className={cn(
+                'group relative block shrink-0 rounded-full',
+                uploadingAvatar ? 'cursor-wait' : 'cursor-pointer',
+                'focus-within:outline-none focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2',
+              )}
             >
-              <Avatar className="h-16 w-16 ring-2 ring-background">
+              <input
+                type="file"
+                accept="image/*"
+                title=""
+                aria-label={t('更换头像')}
+                disabled={uploadingAvatar}
+                className="absolute inset-0 z-10 h-full w-full cursor-pointer rounded-full text-[0px] opacity-0 disabled:cursor-wait file:h-full file:w-full file:cursor-pointer file:border-0 file:p-0"
+                onChange={onPickAvatar}
+              />
+              <Avatar className="pointer-events-none h-16 w-16 ring-2 ring-background">
                 <AvatarImage src={avatarUrl} alt={displayName} />
                 <AvatarFallback className="text-lg">{initials}</AvatarFallback>
               </Avatar>
-              <span className="absolute inset-0 hidden items-center justify-center rounded-full bg-black/45 text-white opacity-0 transition-opacity group-hover:opacity-100 sm:flex">
+              <span className="pointer-events-none absolute inset-0 hidden items-center justify-center rounded-full bg-black/45 text-white opacity-0 transition-opacity group-hover:opacity-100 sm:flex">
                 {uploadingAvatar ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
@@ -468,7 +476,7 @@ export function MePage() {
               </span>
               <span
                 aria-hidden
-                className="absolute -bottom-0.5 -right-0.5 flex h-6 w-6 items-center justify-center rounded-full bg-foreground text-background shadow-sm ring-2 ring-background sm:hidden"
+                className="pointer-events-none absolute -bottom-0.5 -right-0.5 flex h-6 w-6 items-center justify-center rounded-full bg-foreground text-background shadow-sm ring-2 ring-background sm:hidden"
               >
                 {uploadingAvatar ? (
                   <Loader2 className="h-3 w-3 animate-spin" />
@@ -476,14 +484,7 @@ export function MePage() {
                   <Camera className="h-3 w-3" />
                 )}
               </span>
-            </button>
-            <input
-              ref={avatarInputRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={onPickAvatar}
-            />
+            </label>
 
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">

@@ -57,6 +57,7 @@ export function GalleryPage() {
     projects,
     owners,
     isLoading,
+    isFetching,
     isFetchingNextPage,
     hasNextPage,
     fetchNextPage,
@@ -308,13 +309,14 @@ export function GalleryPage() {
           </div>
         )}
 
-        {!isLoading && displayedProjects.length > 0 && (
+        {!isLoading && (
           <div className="mt-4 flex justify-center">
             <button
               type="button"
-              onClick={() => refetch()}
-              className="text-[11px] text-muted-foreground/70 underline-offset-4 hover:text-muted-foreground hover:underline"
-            >{t('刷新')}</button>
+              onClick={() => void refetch()}
+              disabled={isFetching}
+              className="text-[11px] text-muted-foreground/70 underline-offset-4 hover:text-muted-foreground hover:underline disabled:opacity-50"
+            >{isFetching ? t('刷新中…') : t('刷新')}</button>
           </div>
         )}
       </div>

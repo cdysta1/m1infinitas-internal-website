@@ -1,9 +1,15 @@
 import { useI18n } from '@/app/I18nProvider';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { Plus, X, ImageIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { MAX_IMAGES_PER_POST } from '@/lib/constants';
+import { isImageFile, isVideoFile } from '@/lib/media';
 import { cn } from '@/lib/utils';
+
+const isDesktopWeChat =
+  typeof navigator !== 'undefined' &&
+  /MicroMessenger/i.test(navigator.userAgent) &&
+  !/Mobile|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
 export interface PickedImage {
   file: File;
@@ -30,11 +36,10 @@ export function ImagePicker({
   hint,
 }: ImagePickerProps) {
   const { t } = useI18n();
-  const inputRef = useRef<HTMLInputElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
 
   const addFiles = (files: FileList | File[]) => {
-    const incoming = Array.from(files).filter((f) => f.type.startsWith('image/') || f.type.startsWith('video/'));
+    const incoming = Array.from(files).filter((f) => isImageFile(f) || isVideoFile(f));
     if (incoming.length === 0) {
       toast.error(t('请选择图片或视频'));
       return;
@@ -81,7 +86,7 @@ export function ImagePicker({
         }}
       >
         {value.map((img, idx) => {
-          const isVideo = img.file.type.startsWith('video/');
+          const isVideo = isVideoFile(img.file);
           return (
             <div
               key={img.previewUrl}
@@ -126,45 +131,55 @@ export function ImagePicker({
         })}
 
         {value.length < max && !disabled && (
-          <button
-            type="button"
-            onClick={() => inputRef.current?.click()}
+          <label
             className={cn(
-              'flex aspect-square items-center justify-center rounded-lg border border-dashed',
+              'relative flex aspect-square cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-dashed',
               'text-muted-foreground transition-colors hover:border-foreground/40 hover:text-foreground',
+              'focus-within:outline-none focus-within:ring-2 focus-within:ring-ring focus-within:ring-offset-2',
             )}
-            aria-label={t('添加图片或视频')}
           >
-            <div className="flex flex-col items-center gap-1">
+            <input
+              type="file"
+              accept="image/*,video/*"
+              multiple
+              title=""
+              aria-label={t('添加图片或视频')}
+              // Direct native file input overlaid over the tile (instead of `display: none` + synthetic `.click()`),
+              // so Safari, desktop WeChat WebView, and Radix modal focus traps open the OS file picker reliably.
+              // `capture` is intentionally omitted so mobile browsers offer both camera and library.
+              className="absolute inset-0 z-10 h-full w-full cursor-pointer text-[0px] opacity-0 file:h-full file:w-full file:cursor-pointer file:border-0 file:p-0"
+              onDragOver={(e) => {
+                e.preventDefault();
+              }}
+              onDrop={(e) => {
+                // Prevent native input drop from firing onChange in addition to the parent grid's onDrop.
+                e.preventDefault();
+              }}
+              onChange={(e) => {
+                if (e.target.files) addFiles(e.target.files);
+                // Reset so selecting the same file twice still fires onChange.
+                e.target.value = '';
+              }}
+            />
+            <div className="pointer-events-none flex flex-col items-center gap-1">
               <Plus className="h-5 w-5" />
               <span className="text-[10px]">
                 {value.length}/{max}
               </span>
             </div>
-          </button>
+          </label>
         )}
       </div>
-
-      <input
-        ref={inputRef}
-        type="file"
-        accept="image/*,video/*"
-        multiple
-        // `capture` is intentionally omitted so the OS chooser offers both
-        // camera and library. Some Android builds show camera-only when
-        // capture is set — testing shows the plain accept attr is best UX.
-        className="hidden"
-        onChange={(e) => {
-          if (e.target.files) addFiles(e.target.files);
-          // Reset so selecting the same file twice still fires onChange.
-          e.target.value = '';
-        }}
-      />
 
       {hint && (
         <p className="mt-2 flex items-center gap-1 text-[11px] text-muted-foreground">
           <ImageIcon className="h-3 w-3" />
           {hint}
+        </p>
+      )}
+      {isDesktopWeChat && value.length < max && !disabled && (
+        <p className="mt-1.5 text-[11px] leading-relaxed text-muted-foreground">
+          {t('微信内置浏览器若无法点选文件，可直接将图片拖入上方框内，或点右上角用系统浏览器打开。')}
         </p>
       )}
     </div>

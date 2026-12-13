@@ -55,8 +55,14 @@ export async function register(input: RegisterInput): Promise<Models.User<Models
 
   const userId = ID.unique();
   await account.create(userId, input.email, input.password, input.name);
-  // Immediately sign in so the caller has an active session.
-  await account.createEmailPasswordSession(input.email, input.password);
+  // Immediately sign in so the caller has an active session (recover if an old session lingers).
+  try {
+    await account.createEmailPasswordSession(input.email, input.password);
+  } catch (err) {
+    if (!isSessionAlreadyActiveError(err)) throw err;
+    await account.deleteSession('current').catch(() => undefined);
+    await account.createEmailPasswordSession(input.email, input.password);
+  }
 
   // Wait for the session cookie to be usable before any authenticated call.
   const user = await settleSession();

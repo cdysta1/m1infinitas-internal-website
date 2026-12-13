@@ -92,6 +92,7 @@ export function useProjectsFeed(
     owners,
     total: query.data?.pages[0]?.total ?? 0,
     isLoading: query.isLoading,
+    isFetching: query.isFetching,
     isFetchingNextPage: query.isFetchingNextPage,
     hasNextPage: query.hasNextPage ?? false,
     fetchNextPage: query.fetchNextPage,

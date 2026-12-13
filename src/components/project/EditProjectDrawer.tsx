@@ -29,7 +29,7 @@ import {
   MAX_IMAGES_PER_POST,
   MAX_PROJECT_SUMMARY_LENGTH,
 } from '@/lib/constants';
-import { buildPreviewUrl } from '@/lib/media';
+import { buildPreviewUrl, isImageFile, isVideoFile } from '@/lib/media';
 import {
   collectProjectMediaAssets,
   type ProjectMediaKind,
@@ -62,7 +62,7 @@ function sameMediaList(left: EditableMediaAsset[], right: EditableMediaAsset[]):
 }
 
 function mediaKindForFile(file: File): ProjectMediaKind {
-  return file.type.startsWith('video/') ? 'video' : 'image';
+  return isVideoFile(file) ? 'video' : 'image';
 }
 
 function moveFirstImageToFront<T extends { kind: ProjectMediaKind }>(items: T[]): T[] {
@@ -72,7 +72,7 @@ function moveFirstImageToFront<T extends { kind: ProjectMediaKind }>(items: T[])
 }
 
 function moveFirstPickedImageToFront(items: PickedImage[]): PickedImage[] {
-  const coverIndex = items.findIndex((item) => item.file.type.startsWith('image/'));
+  const coverIndex = items.findIndex((item) => isImageFile(item.file));
   if (coverIndex <= 0) return items;
   return [items[coverIndex], ...items.filter((_, index) => index !== coverIndex)];
 }
@@ -155,7 +155,7 @@ export function EditProjectDrawer({
   const existingCoverIndex = existingMedia.findIndex((asset) => asset.kind === 'image');
   const hasCoverImage =
     existingMedia.some((asset) => asset.kind === 'image') ||
-    newImages.some((image) => image.file.type.startsWith('image/'));
+    newImages.some((image) => isImageFile(image.file));
   const dirty =
     disclose || status !== project.status || title.trim() !== project.title ||
     summary.trim() !== project.summary ||
@@ -365,7 +365,7 @@ export function EditProjectDrawer({
                   )}
                   max={MAX_IMAGES_PER_POST - existingMedia.length}
                   disabled={saving}
-                  showFirstAsCover={existingCoverIndex < 0 && Boolean(newImages[0]?.file.type.startsWith('image/'))}
+                  showFirstAsCover={existingCoverIndex < 0 && Boolean(newImages[0] && isImageFile(newImages[0].file))}
                   hint={t('可继续添加 {count} 个媒体；保存后按当前顺序展示', { count: MAX_IMAGES_PER_POST - totalMedia })}
                 />
               )}

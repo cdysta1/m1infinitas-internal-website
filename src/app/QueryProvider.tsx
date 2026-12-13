@@ -2,14 +2,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode } from 'react';
 
 // Single QueryClient for the app. Tuned for the internal scale:
-// - modest stale time to avoid refetch thrash on tab focus
+// - short stale time + window/PWA focus refetch so newly published projects appear immediately
 // - one retry for transient network errors
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 60_000,
+      staleTime: 20_000,
       gcTime: 15 * 60_000,
-      refetchOnWindowFocus: false,
+      refetchOnWindowFocus: true,
+      refetchOnReconnect: true,
       retry: 1,
     },
     mutations: {

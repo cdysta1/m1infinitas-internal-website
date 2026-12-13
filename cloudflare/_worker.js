@@ -74,6 +74,10 @@ async function handleApiProxy(request, url) {
       upstreamHeaders.set(key, value);
     }
   }
+  const clientIp = request.headers.get('cf-connecting-ip');
+  if (clientIp) {
+    upstreamHeaders.set('x-forwarded-for', clientIp);
+  }
   upstreamHeaders.set('origin', effectiveOrigin);
 
   // Pass WebSocket upgrades (Appwrite Realtime) straight through.

@@ -68,10 +68,21 @@ export function getAvatarUrl(fileId: string | null | undefined, seed: string): s
   ).href;
 }
 
+const IMAGE_EXT_RE = /\.(jpe?g|png|webp|gif|heic|heif|avif|bmp)$/i;
+const VIDEO_EXT_RE = /\.(mp4|mov|m4v|webm)$/i;
+
+export function isImageFile(file: Pick<File, 'type' | 'name'>): boolean {
+  return file.type.startsWith('image/') || (!file.type && IMAGE_EXT_RE.test(file.name));
+}
+
+export function isVideoFile(file: Pick<File, 'type' | 'name'>): boolean {
+  return file.type.startsWith('video/') || (!file.type && VIDEO_EXT_RE.test(file.name));
+}
+
 // Compress a File to <= ~1MB and reasonable dimensions before upload.
 // Videos are passed through untouched (MVP does not transcode).
 export async function compressImage(file: File): Promise<File> {
-  if (!file.type.startsWith('image/')) return file;
+  if (!isImageFile(file)) return file;
   try {
     const { default: imageCompression } = await import('browser-image-compression');
     const compressed = await imageCompression(file, {

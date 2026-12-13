@@ -110,6 +110,9 @@ export function LoginPage() {
         <p className="mt-6 text-center text-xs text-muted-foreground">{t('还没有账号？')}{' '}
           <Link to={buildAuthPath('/register', from)} className="text-foreground underline underline-offset-4">{t('用邀请码注册')}</Link>
         </p>
+        <p className="mt-2.5 text-center text-[11px] text-muted-foreground/80">
+          {t('忘记密码请联系管理员协助重置')}
+        </p>
       </div>
     </div>
   );

@@ -17,6 +17,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { ImagePicker, type PickedImage } from './ImagePicker';
 import { useCreateProject } from '@/hooks/useCreateProject';
 import { MAX_PROJECT_SUMMARY_LENGTH } from '@/lib/constants';
+import { isImageFile } from '@/lib/media';
 
 interface CreateProjectDrawerProps {
   open: boolean;
@@ -24,7 +25,7 @@ interface CreateProjectDrawerProps {
 }
 
 function moveFirstImageToFront(items: PickedImage[]): PickedImage[] {
-  const coverIndex = items.findIndex((item) => item.file.type.startsWith('image/'));
+  const coverIndex = items.findIndex((item) => isImageFile(item.file));
   if (coverIndex <= 0) return items;
   return [items[coverIndex], ...items.filter((_, index) => index !== coverIndex)];
 }
@@ -62,7 +63,7 @@ export function CreateProjectDrawer({ open, onOpenChange }: CreateProjectDrawerP
     title.trim().length > 0 &&
     summary.trim().length > 0 &&
     images.length > 0 &&
-    images.some((image) => image.file.type.startsWith('image/')) &&
+    images.some((image) => isImageFile(image.file)) &&
     !createProject.isPending;
 
   const onSubmit = () => {
@@ -106,7 +107,7 @@ export function CreateProjectDrawer({ open, onOpenChange }: CreateProjectDrawerP
             value={images}
             onChange={(next) => setImages(moveFirstImageToFront(next))}
             disabled={createProject.isPending}
-            showFirstAsCover={Boolean(images[0]?.file.type.startsWith('image/'))}
+            showFirstAsCover={Boolean(images[0] && isImageFile(images[0].file))}
             hint={t('至少 1 张图片作为封面；图片与视频合计最多 9 个')}
           />
 

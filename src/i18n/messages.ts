@@ -371,6 +371,10 @@ export const EN_MESSAGES: Record<string, string> = {
   '收到新的项目投递时，在桌面弹出系统提醒并同步图标未读角标': 'Pop up system alerts and update the unread app icon badge when new applications arrive.',
   '消息通知开启失败，请稍后在「我的」中重试': 'Could not enable notifications. Please try again later in Me.',
   '消息通知开启失败，请稍后重试': 'Could not enable notifications. Please try again.',
+  '微信内置浏览器若无法点选文件，可直接将图片拖入上方框内，或点右上角用系统浏览器打开。': 'If WeChat built-in browser blocks clicking to pick files, drag images into the box above or open in your system browser.',
+  '刷新中…': 'Refreshing…',
+  '忘记密码请联系管理员协助重置': 'Forgot your password? Contact an admin to reset it.',
+  '当前操作人数较多，请几分钟后再试': 'Too many requests right now. Please wait a few minutes and try again.',
 };
 
 export function translate(language: Language, message: string, values: MessageValues = {}): string {
@@ -380,6 +384,13 @@ export function translate(language: Language, message: string, values: MessageVa
 }
 
 export function translateError(language: Language, error: unknown, fallback: string): string {
+  if (typeof error === 'object' && error !== null) {
+    const code = (error as { code?: unknown }).code;
+    const type = (error as { type?: unknown }).type;
+    if (code === 429 || type === 'general_rate_limit_exceeded') {
+      return translate(language, '当前操作人数较多，请几分钟后再试');
+    }
+  }
   const message = error instanceof Error ? error.message : '';
   const lengthError = /^项目介绍不能超过 (\d+) 字$/.exec(message);
   if (lengthError) return translate(language, '项目介绍不能超过 {count} 字', { count: lengthError[1] });

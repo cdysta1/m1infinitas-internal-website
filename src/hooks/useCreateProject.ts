@@ -13,6 +13,7 @@ import {
   PROJECT_STATUS,
 } from '@/lib/constants';
 import { serializeProjectMediaRecord } from '@/lib/projectMedia';
+import { isImageFile, isVideoFile } from '@/lib/media';
 import { tempId } from '@/lib/utils';
 import type { Profile, Project, TimelineEntry } from '@/types/models';
 import { timelineKey, type TimelinePage } from './useUpdatesTimeline';
@@ -45,7 +46,7 @@ export function useCreateProject() {
     mutationFn: async ({ anonymous, title, summary, files }) => {
       if (!user) throw new Error(t('未登录'));
       if (files.length === 0) throw new Error(t('至少选择 1 张图片'));
-      if (!files[0].type.startsWith('image/')) {
+      if (!isImageFile(files[0])) {
         throw new Error(t('项目需要至少 1 张图片作为封面'));
       }
       if (summary.length > MAX_PROJECT_SUMMARY_LENGTH) {
@@ -64,7 +65,7 @@ export function useCreateProject() {
         await createUpdate({
           project_id: project.$id,
           content: serializeProjectMediaRecord(
-            files.map((file) => file.type.startsWith('video/') ? 'video' : 'image'),
+            files.map((file) => isVideoFile(file) ? 'video' : 'image'),
           ),
           author_id: user.$id,
           file_ids: uploads.map((upload) => upload.fileId),
@@ -121,7 +122,7 @@ export function useCreateProject() {
         projectId: tempProjectId,
         authorId: user?.$id ?? '',
         content: serializeProjectMediaRecord(
-          files.map((file) => file.type.startsWith('video/') ? 'video' : 'image'),
+          files.map((file) => isVideoFile(file) ? 'video' : 'image'),
         ),
         createdAt: nowIso,
         fileIds: [],
