@@ -172,6 +172,17 @@ function isStoredFileId(value) {
   return typeof value === 'string' && value.length > 0 && !/^(https?:|data:|blob:)/.test(value);
 }
 
+function sanitizePushUrl(raw) {
+  if (typeof raw !== 'string') return './';
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 200) return './';
+  if (trimmed.startsWith('./') || trimmed.startsWith('/#/') || trimmed.startsWith('#/') || trimmed === '/') {
+    return trimmed;
+  }
+  if (trimmed.startsWith(DEFAULT_SITE_URL)) return trimmed;
+  return './';
+}
+
 function normalizeMemberToken(value) {
   return String(value ?? '')
     .normalize('NFKD')
@@ -453,6 +464,102 @@ export default async function main({ req, res, error }) {
         },
       });
       return res.json(result);
+    }
+
+    if (input.action === 'adminPushStats') {
+      const caller = await api('/users/' + encodeURIComponent(account.$id), privileged);
+      const isAdmin = Array.isArray(caller?.labels) && caller.labels.includes('admin');
+      if (!isAdmin) return res.json({ error: 'Forbidden' }, 403);
+
+      const users = (await listAllUsers()).filter((u) => u && u.email && u.status !== false);
+      let subscribedUsers = 0;
+      let totalDevices = 0;
+      for (const u of users) {
+        if (u.prefs?.push_on_submission === false) continue;
+        const subs = parsePushSubscriptions(u.prefs);
+        if (subs.length > 0) {
+          subscribedUsers += 1;
+          totalDevices += subs.length;
+        }
+      }
+      const selfDevices = parsePushSubscriptions(caller?.prefs).length;
+      return res.json({
+        totalUsers: users.length,
+        subscribedUsers,
+        unsubscribedUsers: Math.max(0, users.length - subscribedUsers),
+        totalDevices,
+        selfDevices,
+      });
+    }
+
+    if (input.action === 'adminBroadcastPush') {
+      const caller = await api('/users/' + encodeURIComponent(account.$id), privileged);
+      const isAdmin = Array.isArray(caller?.labels) && caller.labels.includes('admin');
+      if (!isAdmin) return res.json({ error: 'Forbidden' }, 403);
+
+      const title = typeof input.title === 'string' ? input.title.trim() : '';
+      const body = typeof input.body === 'string' ? input.body.trim() : '';
+      if (!title || title.length > 60 || !body || body.length > 200) {
+        return res.json({ error: 'Invalid title or body' }, 400);
+      }
+      const targetUrl = sanitizePushUrl(input.url);
+      const testOnlySelf = input.testOnlySelf === true;
+      const payload = {
+        title,
+        body,
+        url: targetUrl,
+        tag: `m1-admin-broadcast-${Date.now()}`,
+        badge: 1,
+      };
+
+      if (testOnlySelf) {
+        const selfSubs = parsePushSubscriptions(caller?.prefs);
+        const result = await notifyRecipientByPush({
+          recipient: caller,
+          ignorePreference: true,
+          payload,
+        });
+        return res.json({
+          mode: 'self',
+          totalUsers: 1,
+          subscribedUsers: selfSubs.length > 0 ? 1 : 0,
+          unsubscribedUsers: selfSubs.length > 0 ? 0 : 1,
+          deliveredDevices: result.sent,
+          failedDevices: result.failed,
+          prunedDevices: result.pruned,
+        });
+      }
+
+      const users = (await listAllUsers()).filter((u) => u && u.email && u.status !== false);
+      const targets = users.filter(
+        (u) => u.prefs?.push_on_submission !== false && parsePushSubscriptions(u.prefs).length > 0,
+      );
+
+      let deliveredDevices = 0;
+      let failedDevices = 0;
+      let prunedDevices = 0;
+      const BATCH_SIZE = 8;
+      for (let i = 0; i < targets.length; i += BATCH_SIZE) {
+        const chunk = targets.slice(i, i + BATCH_SIZE);
+        const results = await Promise.all(
+          chunk.map((recipient) => notifyRecipientByPush({ recipient, payload, ignorePreference: false })),
+        );
+        for (const r of results) {
+          deliveredDevices += r.sent;
+          failedDevices += r.failed;
+          prunedDevices += r.pruned;
+        }
+      }
+
+      return res.json({
+        mode: 'broadcast',
+        totalUsers: users.length,
+        subscribedUsers: targets.length,
+        unsubscribedUsers: Math.max(0, users.length - targets.length),
+        deliveredDevices,
+        failedDevices,
+        prunedDevices,
+      });
     }
 
     if (input.action === 'claimMemberCard') {

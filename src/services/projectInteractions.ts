@@ -226,3 +226,50 @@ export async function adminSetMemberBinding(
     userId,
   });
 }
+
+export interface AdminPushStats {
+  totalUsers: number;
+  subscribedUsers: number;
+  unsubscribedUsers: number;
+  totalDevices: number;
+  selfDevices: number;
+}
+
+export interface AdminBroadcastPushResult {
+  mode: 'self' | 'broadcast';
+  totalUsers: number;
+  subscribedUsers: number;
+  unsubscribedUsers: number;
+  deliveredDevices: number;
+  failedDevices: number;
+  prunedDevices: number;
+}
+
+export const adminPushStatsKey = ['admin', 'push-stats'] as const;
+
+export async function adminGetPushStats(): Promise<AdminPushStats> {
+  if (env.demoMode) {
+    return { totalUsers: 0, subscribedUsers: 0, unsubscribedUsers: 0, totalDevices: 0, selfDevices: 0 };
+  }
+  return execute<AdminPushStats>({ action: 'adminPushStats' });
+}
+
+export async function adminBroadcastPush(input: {
+  title: string;
+  body: string;
+  url?: string;
+  testOnlySelf?: boolean;
+}): Promise<AdminBroadcastPushResult> {
+  if (env.demoMode) {
+    return {
+      mode: input.testOnlySelf ? 'self' : 'broadcast',
+      totalUsers: 0,
+      subscribedUsers: 0,
+      unsubscribedUsers: 0,
+      deliveredDevices: 0,
+      failedDevices: 0,
+      prunedDevices: 0,
+    };
+  }
+  return execute<AdminBroadcastPushResult>({ action: 'adminBroadcastPush', ...input });
+}

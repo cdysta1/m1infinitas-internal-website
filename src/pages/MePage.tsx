@@ -17,6 +17,7 @@ import {
 } from '@/components/project/ProjectInteractions';
 import { MemberCardEditor } from '@/components/members/MemberCardEditor';
 import { AdminMemberBindingsSection, MemberSelfClaimCard } from '@/components/members/MemberBindingPanel';
+import { AdminPushBroadcastSection } from '@/components/members/AdminPushBroadcastSection';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -942,7 +943,12 @@ export function MePage() {
                   </section>
                 </div>
 
-                {isAdmin && <AdminMemberBindingsSection />}
+                {isAdmin && (
+                  <>
+                    <AdminMemberBindingsSection />
+                    <AdminPushBroadcastSection />
+                  </>
+                )}
 
                 <div className="flex justify-end">
                   <Button
@@ -1022,7 +1028,12 @@ export function MePage() {
                   )}
                 </div>
 
-                {isAdmin && <AdminMemberBindingsSection />}
+                {isAdmin && (
+                  <>
+                    <AdminMemberBindingsSection />
+                    <AdminPushBroadcastSection />
+                  </>
+                )}
 
                 <div className="flex justify-end">
                   <Button
