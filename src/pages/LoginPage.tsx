@@ -11,6 +11,7 @@ import { readLastLoginEmail } from '@/lib/localCache';
 import { buildAuthPath, readRedirectTarget } from '@/lib/redirect';
 import { isAppwriteUnauthorized } from '@/services/auth';
 import { LanguageSwitcher } from '@/components/common/LanguageSwitcher';
+import { M1LogoMark } from '@/components/common/M1LogoMark';
 
 export function LoginPage() {
   const { t, errorText } = useI18n();
@@ -51,6 +52,7 @@ export function LoginPage() {
       <div className="absolute right-4 top-[max(1rem,env(safe-area-inset-top))]"><LanguageSwitcher /></div>
       <div className="mx-auto w-full max-w-sm">
         <div className="mb-8 text-center">
+          <M1LogoMark className="mx-auto mb-3 h-9 w-9 text-foreground" />
           <div className="text-[11px] uppercase tracking-[0.2em] text-muted-foreground">
             M1 Infinitas
           </div>

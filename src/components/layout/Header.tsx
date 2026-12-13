@@ -9,6 +9,7 @@ import { getAvatarUrl } from '@/lib/media';
 import { cn } from '@/lib/utils';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { LanguageSwitcher } from '@/components/common/LanguageSwitcher';
+import { M1LogoMark } from '@/components/common/M1LogoMark';
 
 interface HeaderProps {
   onCreateClick?: () => void;
@@ -32,7 +33,8 @@ export function Header({ onCreateClick, showCreate = true }: HeaderProps) {
   return (
     <header className="sticky top-0 z-30 w-full border-b bg-background/85 pt-[env(safe-area-inset-top)] backdrop-blur">
       <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-3.5 sm:px-4">
-        <Link to="/" className="flex shrink-0 items-baseline gap-2">
+        <Link to="/" className="flex shrink-0 items-center gap-2">
+          <M1LogoMark className="h-5 w-5 shrink-0 text-foreground" />
           <span className="whitespace-nowrap text-[15px] font-semibold tracking-tight">M1 Infinitas</span>
           <span className="hidden text-xs text-muted-foreground sm:inline">{t('内部协作')}</span>
         </Link>

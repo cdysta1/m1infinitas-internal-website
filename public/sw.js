@@ -5,7 +5,7 @@
 // - Same-origin /media/* images (non-Range): Cache-first in dedicated bounded media cache
 // - Cross-origin APIs (Appwrite) & Range video requests: Untouched (direct network)
 
-const SHELL_CACHE = 'm1-hub-shell-v3';
+const SHELL_CACHE = 'm1-hub-shell-v4';
 const MEDIA_CACHE = 'm1-hub-media-v1';
 const MAX_SHELL_ENTRIES = 80;
 const MAX_MEDIA_ENTRIES = 120;
@@ -36,9 +36,9 @@ self.addEventListener('install', (event) => {
       .then((cache) =>
         cache.addAll([
           scopedPath('./'),
-          scopedPath('./manifest.webmanifest'),
-          scopedPath('./icons/icon-192.png'),
-          scopedPath('./icons/apple-touch-icon.png'),
+          scopedPath('./manifest.webmanifest?v=2'),
+          scopedPath('./icons/icon-192.png?v=2'),
+          scopedPath('./icons/apple-touch-icon.png?v=2'),
         ]),
       )
       .catch(() => undefined)
@@ -199,8 +199,8 @@ self.addEventListener('push', (event) => {
 
       await self.registration.showNotification(data.title, {
         body: data.body,
-        icon: scopedPath('./icons/icon-192.png'),
-        badge: scopedPath('./icons/icon-192.png'),
+        icon: scopedPath('./icons/icon-192.png?v=2'),
+        badge: scopedPath('./icons/icon-192.png?v=2'),
         tag: data.tag,
         renotify: true,
         data: { url: data.url },
