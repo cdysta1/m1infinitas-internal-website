@@ -4,11 +4,21 @@ import { CheckCircle2, ChevronDown, Copy, Link2, Loader2, Mail, ShieldCheck, Unl
 import { toast } from 'sonner';
 import { useI18n } from '@/app/I18nProvider';
 import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
 import { useAuth } from '@/hooks/useAuth';
 import { useCopyToClipboard } from '@/hooks/useCopyToClipboard';
 import { membersDirectoryKey, type MemberDirectoryEntry } from '@/hooks/useMembersDirectory';
 import { findMatchingUnboundMembers } from '@/lib/memberDirectory';
+import { cn } from '@/lib/utils';
 import {
   adminBindingsKey,
   adminListMemberBindings,
@@ -75,7 +85,7 @@ export function MemberSelfClaimCard({
 
   return (
     <section className="rounded-2xl bg-muted/40 p-5 sm:p-6">
-      <h2 className="text-base font-semibold">{t('匹配成员名片')}</h2>
+      <h2 className="text-base font-semibold tracking-tight">{t('匹配成员名片')}</h2>
 
       {matches.length > 0 ? (
         <div className="mt-3 space-y-3">
@@ -114,7 +124,7 @@ export function MemberSelfClaimCard({
                 <Button
                   type="button"
                   size="sm"
-                  className="mt-3 w-full gap-1.5 rounded-full"
+                  className="mt-3 h-9 w-full gap-1.5 rounded-full text-[13px]"
                   disabled={claimingId !== null}
                   onClick={() => void handleClaim(member)}
                 >
@@ -149,7 +159,7 @@ export function MemberSelfClaimCard({
             <button
               type="button"
               onClick={() => void copy(adminWechat, t('已复制张思维微信号'))}
-              className="flex w-full items-center justify-between gap-3 rounded-xl bg-background px-4 py-2.5 text-left transition-colors hover:bg-background/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex w-full items-center justify-between gap-3 rounded-xl border border-border/60 bg-background px-4 py-2.5 text-left transition-colors hover:border-foreground/20 hover:bg-background/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span className="min-w-0">
                 <span className="block text-[11px] text-muted-foreground">
@@ -167,7 +177,7 @@ export function MemberSelfClaimCard({
             <button
               type="button"
               onClick={() => void copy(adminEmail, t('已复制张思维邮箱'))}
-              className="flex w-full items-center justify-between gap-3 rounded-xl bg-background px-4 py-2.5 text-left transition-colors hover:bg-background/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex w-full items-center justify-between gap-3 rounded-xl border border-border/60 bg-background px-4 py-2.5 text-left transition-colors hover:border-foreground/20 hover:bg-background/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <span className="flex min-w-0 items-center gap-2.5">
                 <Mail className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -196,6 +206,7 @@ export function AdminMemberBindingsSection() {
   const [search, setSearch] = useState('');
   const [selectedCardByUser, setSelectedCardByUser] = useState<Record<string, string>>({});
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [unbindTarget, setUnbindTarget] = useState<{ id: string; name: string } | null>(null);
 
   const bindingsQuery = useQuery({
     queryKey: adminBindingsKey,
@@ -265,14 +276,12 @@ export function AdminMemberBindingsSection() {
     }
   };
 
-  const handleUnbind = async (memberId: string, memberName: string) => {
-    if (busyKey) return;
-    if (!window.confirm(t('确定解除「{name}」与当前账号的绑定吗？解除后可重新匹配，项目记录不会丢失。', { name: memberName }))) {
-      return;
-    }
-    setBusyKey(`unbind:${memberId}`);
+  const confirmUnbind = async () => {
+    if (!unbindTarget || busyKey) return;
+    setBusyKey(`unbind:${unbindTarget.id}`);
     try {
-      await adminSetMemberBinding(memberId, null);
+      await adminSetMemberBinding(unbindTarget.id, null);
+      setUnbindTarget(null);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: adminBindingsKey }),
         queryClient.invalidateQueries({ queryKey: membersDirectoryKey }),
@@ -286,176 +295,226 @@ export function AdminMemberBindingsSection() {
   };
 
   return (
-    <section className="rounded-2xl bg-muted/40 p-5 sm:p-6">
-      <button
-        type="button"
-        onClick={() => setExpanded((v) => !v)}
-        aria-expanded={expanded}
-        className="flex w-full items-center justify-between gap-3 text-left"
-      >
-        <div className="flex items-center gap-2">
-          <ShieldCheck className="h-4 w-4 text-foreground" />
-          <span className="text-base font-semibold">{t('管理员 · 成员名片匹配')}</span>
-          {bindingsQuery.data && (
-            <span className="rounded-full bg-background px-2 py-0.5 font-mono text-[11px] tabular-nums text-muted-foreground">
-              {boundMembers.length}/{members.length}
+    <>
+      <section className="rounded-2xl bg-muted/40 p-5 sm:p-6">
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          aria-expanded={expanded}
+          className="group flex w-full items-center justify-between gap-3 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+        >
+          <div className="flex min-w-0 items-center gap-2.5">
+            <ShieldCheck className="h-4 w-4 shrink-0 text-foreground/80" />
+            <span className="truncate text-base font-semibold tracking-tight">
+              {t('管理员 · 成员名片匹配')}
             </span>
-          )}
-        </div>
-        <ChevronDown
-          className={`h-4 w-4 text-muted-foreground transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`}
-        />
-      </button>
+            {bindingsQuery.data && (
+              <span className="shrink-0 rounded-full border border-border/70 bg-background px-2.5 py-0.5 font-mono text-[11px] tabular-nums text-muted-foreground">
+                {boundMembers.length}/{members.length}
+              </span>
+            )}
+          </div>
+          <ChevronDown
+            className={cn(
+              'h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:text-foreground',
+              expanded && 'rotate-180',
+            )}
+          />
+        </button>
 
-      {expanded && (
-        <div className="mt-4 space-y-5 border-t border-border/60 pt-4">
-          {bindingsQuery.isLoading ? (
-            <div className="flex items-center gap-2 py-4 text-xs text-muted-foreground">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              {t('加载成员绑定列表…')}
-            </div>
-          ) : bindingsQuery.isError ? (
-            <div className="flex items-center justify-between gap-3 text-xs text-destructive">
-              <span>{t('加载成员绑定列表失败')}</span>
-              <Button type="button" variant="outline" size="sm" onClick={() => void bindingsQuery.refetch()}>
-                {t('重试')}
-              </Button>
-            </div>
-          ) : (
-            <>
-              <div className="space-y-2.5">
-                <div className="flex items-baseline justify-between">
-                  <h3 className="text-xs font-medium text-muted-foreground">
-                    {t('待匹配账号（{count}）', { count: unboundUsers.length })}
-                  </h3>
-                  <span className="text-[11px] text-muted-foreground">
-                    {t('剩余未绑定名片 {count} 张', { count: unboundMembers.length })}
-                  </span>
+        {expanded && (
+          <div className="mt-4 space-y-5 border-t border-border/60 pt-5">
+            {bindingsQuery.isLoading ? (
+              <div className="flex items-center gap-2 rounded-xl border border-border/60 bg-background px-4 py-3 text-xs text-muted-foreground">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                {t('加载成员绑定列表…')}
+              </div>
+            ) : bindingsQuery.isError ? (
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-background px-4 py-3 text-xs text-destructive">
+                <span>{t('加载成员绑定列表失败')}</span>
+                <Button type="button" variant="outline" size="sm" onClick={() => void bindingsQuery.refetch()}>
+                  {t('重试')}
+                </Button>
+              </div>
+            ) : (
+              <>
+                <div className="space-y-2.5">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h3 className="text-xs font-medium tracking-wide text-muted-foreground">
+                      {t('待匹配账号（{count}）', { count: unboundUsers.length })}
+                    </h3>
+                    <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                      {t('剩余未绑定名片 {count} 张', { count: unboundMembers.length })}
+                    </span>
+                  </div>
+
+                  {unboundUsers.length === 0 ? (
+                    <p className="rounded-xl border border-border/60 bg-background px-4 py-3 text-xs text-muted-foreground">
+                      {t('所有已注册账号均已匹配名片。')}
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {unboundUsers.map((u) => {
+                        const chosen = selectedCardByUser[u.id] ?? '';
+                        const isBusy = busyKey === `bind:${u.id}`;
+                        return (
+                          <div
+                            key={u.id}
+                            className="flex flex-col gap-2.5 rounded-xl border border-border/60 bg-background p-3.5 sm:flex-row sm:items-center sm:justify-between"
+                          >
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-medium text-foreground">{u.name}</p>
+                              <p className="truncate text-[11px] text-muted-foreground">
+                                {u.email}
+                                {u.wechat ? ` · ${u.wechat}` : ''}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-2 sm:shrink-0">
+                              <Select
+                                size="sm"
+                                wrapperClassName="w-full sm:w-44"
+                                aria-label={t('为 {name} 选择名片', { name: u.name })}
+                                value={chosen}
+                                disabled={busyKey !== null || unboundMembers.length === 0}
+                                onChange={(e) =>
+                                  setSelectedCardByUser((prev) => ({ ...prev, [u.id]: e.target.value }))
+                                }
+                              >
+                                <option value="">{t('选择要绑定的名片…')}</option>
+                                {unboundMembers.map((m) => (
+                                  <option key={m.id} value={m.id}>
+                                    {m.name}
+                                  </option>
+                                ))}
+                              </Select>
+                              <Button
+                                type="button"
+                                size="md"
+                                className="h-9 shrink-0 gap-1.5 px-3.5 text-[13px]"
+                                disabled={!chosen || busyKey !== null}
+                                onClick={() => void handleBind(u.id, chosen)}
+                              >
+                                {isBusy ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Link2 className="h-3.5 w-3.5" />
+                                )}
+                                {t('绑定')}
+                              </Button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
-                {unboundUsers.length === 0 ? (
-                  <p className="rounded-xl bg-background px-3.5 py-3 text-xs text-muted-foreground">
-                    {t('所有已注册账号均已匹配名片。')}
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {unboundUsers.map((u) => {
-                      const chosen = selectedCardByUser[u.id] ?? '';
-                      const isBusy = busyKey === `bind:${u.id}`;
+                <div className="space-y-2.5">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <h3 className="text-xs font-medium tracking-wide text-muted-foreground">
+                      {t('已匹配名片（{count}）', { count: boundMembers.length })}
+                    </h3>
+                    <Input
+                      type="search"
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      placeholder={t('搜索已绑定成员或邮箱')}
+                      className="h-9 bg-background py-1.5 text-[13px] md:h-9 md:text-[13px] sm:w-56"
+                    />
+                  </div>
+
+                  <div className="max-h-72 space-y-1.5 overflow-y-auto pr-0.5">
+                    {filteredBound.map((m) => {
+                      const u = m.boundUserId ? userById.get(m.boundUserId) : undefined;
+                      const isBusy = busyKey === `unbind:${m.id}`;
                       return (
                         <div
-                          key={u.id}
-                          className="flex flex-col gap-2.5 rounded-xl bg-background p-3.5 sm:flex-row sm:items-center sm:justify-between"
+                          key={m.id}
+                          className="flex items-center justify-between gap-3 rounded-xl border border-border/60 bg-background px-4 py-2.5"
                         >
                           <div className="min-w-0">
-                            <p className="truncate text-sm font-medium text-foreground">{u.name}</p>
+                            <p className="truncate text-xs font-medium text-foreground">
+                              {m.name}
+                              {u && u.name !== m.name && (
+                                <span className="ml-1.5 font-normal text-muted-foreground">
+                                  → {u.name}
+                                </span>
+                              )}
+                            </p>
                             <p className="truncate text-[11px] text-muted-foreground">
-                              {u.email}
-                              {u.wechat ? ` · ${u.wechat}` : ''}
+                              {u ? u.email : m.boundUserId}
                             </p>
                           </div>
-                          <div className="flex items-center gap-2 sm:shrink-0">
-                            <select
-                              aria-label={t('为 {name} 选择名片', { name: u.name })}
-                              value={chosen}
-                              disabled={busyKey !== null || unboundMembers.length === 0}
-                              onChange={(e) =>
-                                setSelectedCardByUser((prev) => ({ ...prev, [u.id]: e.target.value }))
-                              }
-                              className="h-9 min-w-[160px] rounded-lg border bg-background px-2.5 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            >
-                              <option value="">{t('选择要绑定的名片…')}</option>
-                              {unboundMembers.map((m) => (
-                                <option key={m.id} value={m.id}>
-                                  {m.name}
-                                </option>
-                              ))}
-                            </select>
-                            <Button
-                              type="button"
-                              size="sm"
-                              className="h-9 gap-1 rounded-full px-3.5"
-                              disabled={!chosen || busyKey !== null}
-                              onClick={() => void handleBind(u.id, chosen)}
-                            >
-                              {isBusy ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              ) : (
-                                <Link2 className="h-3.5 w-3.5" />
-                              )}
-                              {t('绑定')}
-                            </Button>
-                          </div>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            disabled={busyKey !== null}
+                            onClick={() => setUnbindTarget({ id: m.id, name: m.name })}
+                            className="h-8 shrink-0 gap-1 rounded-full px-2.5 text-xs text-muted-foreground hover:text-destructive"
+                          >
+                            {isBusy ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <Unlink className="h-3 w-3" />
+                            )}
+                            {t('解绑')}
+                          </Button>
                         </div>
                       );
                     })}
+                    {filteredBound.length === 0 && (
+                      <p className="py-2 text-xs text-muted-foreground">{t('没有找到匹配的已绑定记录')}</p>
+                    )}
                   </div>
-                )}
-              </div>
-
-              <div className="space-y-2.5">
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                  <h3 className="text-xs font-medium text-muted-foreground">
-                    {t('已匹配名片（{count}）', { count: boundMembers.length })}
-                  </h3>
-                  <Input
-                    type="search"
-                    value={search}
-                    onChange={(e) => setSearch(e.target.value)}
-                    placeholder={t('搜索已绑定成员或邮箱')}
-                    className="h-8 bg-background text-xs sm:w-56"
-                  />
                 </div>
+              </>
+            )}
+          </div>
+        )}
+      </section>
 
-                <div className="max-h-72 space-y-1.5 overflow-y-auto pr-0.5">
-                  {filteredBound.map((m) => {
-                    const u = m.boundUserId ? userById.get(m.boundUserId) : undefined;
-                    const isBusy = busyKey === `unbind:${m.id}`;
-                    return (
-                      <div
-                        key={m.id}
-                        className="flex items-center justify-between gap-3 rounded-xl bg-background px-3.5 py-2.5"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate text-xs font-medium text-foreground">
-                            {m.name}
-                            {u && u.name !== m.name && (
-                              <span className="ml-1.5 font-normal text-muted-foreground">
-                                → {u.name}
-                              </span>
-                            )}
-                          </p>
-                          <p className="truncate text-[11px] text-muted-foreground">
-                            {u ? u.email : m.boundUserId}
-                          </p>
-                        </div>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          disabled={busyKey !== null}
-                          onClick={() => void handleUnbind(m.id, m.name)}
-                          className="h-8 shrink-0 gap-1 rounded-full px-2.5 text-xs text-muted-foreground hover:text-destructive"
-                        >
-                          {isBusy ? (
-                            <Loader2 className="h-3 w-3 animate-spin" />
-                          ) : (
-                            <Unlink className="h-3 w-3" />
-                          )}
-                          {t('解绑')}
-                        </Button>
-                      </div>
-                    );
-                  })}
-                  {filteredBound.length === 0 && (
-                    <p className="py-2 text-xs text-muted-foreground">{t('没有找到匹配的已绑定记录')}</p>
-                  )}
-                </div>
-              </div>
-            </>
-          )}
-        </div>
-      )}
-    </section>
+      <Dialog
+        open={unbindTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && busyKey === null) setUnbindTarget(null);
+        }}
+      >
+        <DialogContent className="max-w-md rounded-2xl border-border/80 p-5 sm:p-6">
+          <DialogHeader>
+            <DialogTitle>{t('确认解除名片绑定')}</DialogTitle>
+            <DialogDescription>
+              {unbindTarget
+                ? t('确定解除「{name}」与当前账号的绑定吗？解除后可重新匹配，项目记录不会丢失。', {
+                    name: unbindTarget.name,
+                  })
+                : ''}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={busyKey !== null}
+              onClick={() => setUnbindTarget(null)}
+            >
+              {t('取消')}
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              className="gap-1.5 px-4"
+              disabled={busyKey !== null}
+              onClick={() => void confirmUnbind()}
+            >
+              {busyKey?.startsWith('unbind:') && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {t('确认解绑')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }

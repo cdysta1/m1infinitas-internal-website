@@ -437,6 +437,15 @@ export const EN_MESSAGES: Record<string, string> = {
   '群发系统推送': 'Broadcast push',
   '上次自测结果：已送达 {delivered} 台设备，失败 {failed} 台。': 'Last self-test: delivered to {delivered} device(s), {failed} failed.',
   '上次群发结果：已送达 {delivered} 台设备（覆盖 {users} 位已开通知成员），失败 {failed} 台，清理过期订阅 {pruned} 条。': 'Last broadcast: delivered to {delivered} device(s) ({users} members), {failed} failed, {pruned} expired pruned.',
+  '位成员已开通知': 'members enabled',
+  '台设备': 'devices',
+  '其余 {unsubscribed} 位成员暂未开启桌面通知，不会收到系统弹窗。': '{unsubscribed} other members have not enabled notifications yet and will not receive push alerts.',
+  '全部注册成员均已开启桌面通知。': 'All registered members have enabled push notifications.',
+  '建议先自测确认弹窗效果，再群发给全体成员': 'Send a self-test first to preview the alert before broadcasting.',
+  '确认群发系统推送': 'Confirm push broadcast',
+  '确认群发': 'Broadcast now',
+  '确认解除名片绑定': 'Confirm unlink member card',
+  '确认解绑': 'Unlink card',
 };
 
 export function translate(language: Language, message: string, values: MessageValues = {}): string {
