@@ -40,10 +40,11 @@ const TARGET_URL_OPTIONS = [
 
 const MAX_BODY_LENGTH = 200;
 
-export function AdminPushBroadcastSection() {
-  const { t } = useI18n();
+export function AdminPushBroadcastSection({ defaultExpanded = false }: { defaultExpanded?: boolean }) {
+  const { t, language } = useI18n();
   const queryClient = useQueryClient();
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(defaultExpanded);
+  const [showAllUnsubscribed, setShowAllUnsubscribed] = useState(false);
   const [title, setTitle] = useState('M1 hub');
   const [body, setBody] = useState('');
   const [url, setUrl] = useState<string>('./');
@@ -59,11 +60,14 @@ export function AdminPushBroadcastSection() {
   });
 
   const stats = statsQuery.data;
+  const subscribedMembers = stats?.subscribedMembers;
+  const unsubscribedMembers = stats?.unsubscribedMembers;
   const trimmedTitle = title.trim();
   const trimmedBody = body.trim();
   const canSend = trimmedTitle.length > 0 && trimmedBody.length > 0 && sendingMode === null;
   const selectedTarget = TARGET_URL_OPTIONS.find((opt) => opt.value === url) ?? TARGET_URL_OPTIONS[0];
   const nearLimit = body.length >= 180;
+  const nameJoiner = language === 'en' ? ', ' : '、';
 
   const executeSend = async (testOnlySelf: boolean) => {
     if (!canSend) return;
@@ -107,36 +111,36 @@ export function AdminPushBroadcastSection() {
 
   return (
     <>
-      <section className="rounded-2xl bg-muted/40 p-5 sm:p-6">
+      <section className="rounded-2xl border border-amber-200/75 bg-amber-50/35 p-5 sm:p-6">
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
           aria-expanded={expanded}
-          className="group flex w-full items-center justify-between gap-3 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          className="group flex w-full items-center justify-between gap-3 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/40 focus-visible:ring-offset-2"
         >
           <div className="flex min-w-0 items-center gap-2.5">
-            <Bell className="h-4 w-4 shrink-0 text-foreground/80" />
-            <span className="truncate text-base font-semibold tracking-tight">
+            <Bell className="h-4 w-4 shrink-0 text-amber-700" />
+            <span className="truncate text-base font-semibold tracking-tight text-foreground">
               {t('管理员 · 系统推送群发')}
             </span>
             {stats && (
-              <span className="shrink-0 rounded-full border border-border/70 bg-background px-2.5 py-0.5 font-mono text-[11px] tabular-nums text-muted-foreground">
+              <span className="shrink-0 rounded-full border border-amber-300/75 bg-amber-50 px-2.5 py-0.5 font-mono text-[11px] tabular-nums text-amber-900">
                 {t('{users} 人可触达', { users: stats.subscribedUsers })}
               </span>
             )}
           </div>
           <ChevronDown
             className={cn(
-              'h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:text-foreground',
+              'h-4 w-4 shrink-0 text-amber-700/70 transition-transform duration-200 group-hover:text-amber-900',
               expanded && 'rotate-180',
             )}
           />
         </button>
 
         {expanded && (
-          <div className="mt-4 space-y-5 border-t border-border/60 pt-5">
+          <div className="mt-4 space-y-5 border-t border-amber-200/70 pt-5">
             {statsQuery.isLoading ? (
-              <div className="flex items-center gap-2 rounded-xl border border-border/60 bg-background px-4 py-3 text-xs text-muted-foreground">
+              <div className="flex items-center gap-2 rounded-xl border border-amber-200/60 bg-background px-4 py-3 text-xs text-muted-foreground">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 {t('正在统计已开启通知的成员…')}
               </div>
@@ -148,7 +152,7 @@ export function AdminPushBroadcastSection() {
                 </Button>
               </div>
             ) : stats ? (
-              <div className="rounded-xl border border-border/60 bg-background px-4 py-3">
+              <div className="rounded-xl border border-amber-200/65 bg-background px-4 py-3.5">
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
                     <span className="inline-flex items-baseline gap-1.5">
@@ -176,13 +180,86 @@ export function AdminPushBroadcastSection() {
                     <RefreshCw className={cn('h-3.5 w-3.5', statsQuery.isFetching && 'animate-spin')} />
                   </button>
                 </div>
-                <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-                  {stats.unsubscribedUsers > 0
-                    ? t('其余 {unsubscribed} 位成员暂未开启桌面通知，不会收到系统弹窗。', {
-                        unsubscribed: stats.unsubscribedUsers,
-                      })
-                    : t('全部注册成员均已开启桌面通知。')}
-                </p>
+
+                {subscribedMembers !== undefined ? (
+                  <div className="mt-3 space-y-2.5 border-t border-border/50 pt-3">
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-medium text-muted-foreground">
+                        {t('已开启通知成员（{count}）', { count: subscribedMembers.length })}
+                      </p>
+                      {subscribedMembers.length > 0 ? (
+                        <div className="flex flex-wrap gap-1.5">
+                          {subscribedMembers.map((member) => (
+                            <span
+                              key={member.userId}
+                              className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200/90 bg-emerald-50/75 px-2.5 py-0.5 text-xs font-medium text-emerald-950"
+                            >
+                              <span
+                                className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500"
+                                aria-hidden
+                              />
+                              <span>{member.name}</span>
+                              {member.isSelf && (
+                                <span className="text-[11px] font-normal text-emerald-700">
+                                  ({t('我')})
+                                </span>
+                              )}
+                              {member.devices > 1 && (
+                                <span className="font-mono text-[10px] tabular-nums text-emerald-700">
+                                  ×{member.devices}
+                                </span>
+                              )}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-muted-foreground">
+                          {t('目前还没有成员开启桌面通知。')}
+                        </p>
+                      )}
+                    </div>
+
+                    {unsubscribedMembers && unsubscribedMembers.length > 0 && (
+                      <div className="text-xs leading-relaxed text-muted-foreground">
+                        {unsubscribedMembers.length <= 8 || showAllUnsubscribed ? (
+                          <div className="flex flex-wrap items-baseline gap-x-1">
+                            <span>
+                              {t('暂未开启（{count}）：', { count: unsubscribedMembers.length })}
+                            </span>
+                            <span className="text-foreground/70">
+                              {unsubscribedMembers.map((m) => m.name).join(nameJoiner)}
+                            </span>
+                            {unsubscribedMembers.length > 8 && (
+                              <button
+                                type="button"
+                                onClick={() => setShowAllUnsubscribed(false)}
+                                className="ml-1 text-[11px] text-amber-800 underline underline-offset-4 hover:text-amber-950"
+                              >
+                                {t('收起')}
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setShowAllUnsubscribed(true)}
+                            className="text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                          >
+                            {t('查看暂未开启名单（{count} 人）', { count: unsubscribedMembers.length })}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+                    {stats.unsubscribedUsers > 0
+                      ? t('其余 {unsubscribed} 位成员暂未开启桌面通知，不会收到系统弹窗。', {
+                          unsubscribed: stats.unsubscribedUsers,
+                        })
+                      : t('全部注册成员均已开启桌面通知。')}
+                  </p>
+                )}
               </div>
             ) : null}
 
@@ -278,7 +355,7 @@ export function AdminPushBroadcastSection() {
               </div>
             </div>
 
-            <div className="flex flex-col gap-3 border-t border-border/60 pt-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-3 border-t border-amber-200/70 pt-4 sm:flex-row sm:items-center sm:justify-between">
               <p className="text-xs text-muted-foreground">
                 {t('建议先自测确认弹窗效果，再群发给全体成员')}
               </p>
@@ -312,7 +389,7 @@ export function AdminPushBroadcastSection() {
             </div>
 
             {lastResult && (
-              <p className="rounded-xl border border-border/60 bg-background px-4 py-2.5 text-xs leading-relaxed text-muted-foreground">
+              <p className="rounded-xl border border-amber-200/65 bg-background px-4 py-2.5 text-xs leading-relaxed text-muted-foreground">
                 {lastResult.mode === 'self'
                   ? t('上次自测结果：已送达 {delivered} 台设备，失败 {failed} 台。', {
                       delivered: lastResult.deliveredDevices,

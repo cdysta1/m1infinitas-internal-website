@@ -446,6 +446,14 @@ export const EN_MESSAGES: Record<string, string> = {
   '确认群发': 'Broadcast now',
   '确认解除名片绑定': 'Confirm unlink member card',
   '确认解绑': 'Unlink card',
+  '管理': 'Admin',
+  '管理员工作台': 'Admin Workspace',
+  '查看通知开启名单、群发系统推送与管理成员名片匹配，仅管理员可见。': 'View push-enabled members, send system broadcasts, and manage member card links. Visible to admins only.',
+  '已开启通知成员（{count}）': 'Push enabled ({count})',
+  '我': 'me',
+  '目前还没有成员开启桌面通知。': 'No members have enabled push notifications yet.',
+  '暂未开启（{count}）：': 'Not enabled ({count}): ',
+  '查看暂未开启名单（{count} 人）': 'Show unsubscribed members ({count})',
 };
 
 export function translate(language: Language, message: string, values: MessageValues = {}): string {

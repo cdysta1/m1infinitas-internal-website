@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Camera, CheckCircle2, Heart, Layers, Loader2, LogOut, Pencil, RotateCcw } from 'lucide-react';
+import { ArrowLeft, Camera, CheckCircle2, Heart, Layers, Loader2, LogOut, Pencil, RotateCcw, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { useI18n } from '@/app/I18nProvider';
 import { SmartImage } from '@/components/common/SmartImage';
@@ -52,10 +52,13 @@ import { requestGalleryScrollRestore } from '@/lib/galleryScroll';
 import { cn, formatRelativeTime } from '@/lib/utils';
 import { translateMemberLabel } from '@/i18n/memberLabels';
 
-type MeTab = 'inbox' | 'projects' | 'favorites' | 'profile';
+type MeTab = 'inbox' | 'projects' | 'favorites' | 'profile' | 'admin';
 type OwnedFilter = 'all' | 'active' | 'done';
 
-function parseMeTab(raw: string | null): MeTab {
+function parseMeTab(raw: string | null, isAdmin: boolean): MeTab {
+  if (raw === 'admin' && isAdmin) {
+    return 'admin';
+  }
   if (raw === 'projects' || raw === 'favorites' || raw === 'profile' || raw === 'inbox') {
     return raw;
   }
@@ -66,10 +69,11 @@ export function MePage() {
   const { t, language, errorText } = useI18n();
   const labelFor = (value: string) => translateMemberLabel(language, value);
   const { user, profile, refreshProfile, logout } = useAuth();
+  const isAdmin = isAdminUser(user);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const activeTab = parseMeTab(searchParams.get('tab'));
+  const activeTab = parseMeTab(searchParams.get('tab'), isAdmin);
   const inboxProjectFilter = searchParams.get('project');
   const [ownedFilter, setOwnedFilter] = useState<OwnedFilter>('all');
 
@@ -343,7 +347,6 @@ export function MePage() {
 
   const pushSupported = isPushSupported();
   const iosNeedsHomeScreen = !pushSupported && isIosNonStandalone();
-  const isAdmin = isAdminUser(user);
 
   const emailNotifyControl = (
     <div className="mt-5 space-y-5 border-t border-border/60 pt-5">
@@ -420,11 +423,12 @@ export function MePage() {
   const receivedCount = received.data?.length ?? 0;
   const totalFavoritesCount = favoriteProjects.length + favoriteMembers.length;
 
-  const tabs: { id: MeTab; label: string; count?: number; dot?: boolean }[] = [
+  const tabs: { id: MeTab; label: string; count?: number; dot?: boolean; isAdminTab?: boolean }[] = [
     { id: 'inbox', label: '收件箱', count: receivedCount, dot: unreadCount > 0 },
     { id: 'projects', label: '我的项目', count: ownedProjects.length },
     { id: 'favorites', label: '收藏', count: totalFavoritesCount },
     { id: 'profile', label: '资料' },
+    ...(isAdmin ? [{ id: 'admin' as const, label: '管理', isAdminTab: true }] : []),
   ];
 
   const activeTabIndex = Math.max(0, tabs.findIndex((tab) => tab.id === activeTab));
@@ -490,9 +494,14 @@ export function MePage() {
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="truncate text-xl font-semibold tracking-tight">{displayName}</h1>
                 {isAdmin && (
-                  <span className="rounded-full bg-foreground px-2.5 py-0.5 text-[11px] font-medium text-background">
-                    {t('管理员')}
-                  </span>
+                  <button
+                    type="button"
+                    onClick={() => selectTab('admin')}
+                    className="inline-flex items-center gap-1 rounded-full border border-amber-300/80 bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-900 transition-colors hover:bg-amber-100/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/40"
+                  >
+                    <ShieldCheck className="h-3 w-3 text-amber-700" aria-hidden />
+                    <span>{t('管理员')}</span>
+                  </button>
                 )}
                 {boundCard && (
                   <span className="max-w-full truncate rounded-full bg-background/85 px-2.5 py-0.5 text-[11px] text-muted-foreground">
@@ -561,13 +570,21 @@ export function MePage() {
         <nav
           data-onboarding="me-tabs"
           aria-label={t('个人看板分区')}
-          className="relative mt-5 grid grid-cols-4 rounded-2xl bg-muted/50 p-1.5"
+          className={cn(
+            'relative mt-5 grid rounded-2xl bg-muted/50 p-1.5',
+            tabs.length === 5 ? 'grid-cols-5' : 'grid-cols-4',
+          )}
         >
           <span
             aria-hidden
-            className="pointer-events-none absolute inset-y-1.5 left-1.5 rounded-xl bg-background shadow-sm transition-transform duration-300 motion-reduce:transition-none"
+            className={cn(
+              'pointer-events-none absolute inset-y-1.5 left-1.5 rounded-xl shadow-sm transition-[transform,background-color,box-shadow] duration-300 motion-reduce:transition-none',
+              activeTab === 'admin'
+                ? 'bg-amber-50 ring-1 ring-inset ring-amber-300/90'
+                : 'bg-background',
+            )}
             style={{
-              width: 'calc((100% - 0.75rem) / 4)',
+              width: `calc((100% - 0.75rem) / ${tabs.length})`,
               transform: `translateX(${activeTabIndex * 100}%)`,
               transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
             }}
@@ -582,12 +599,29 @@ export function MePage() {
                 onClick={() => selectTab(tab.id)}
                 className={cn(
                   'relative z-10 flex min-h-11 items-center justify-center gap-1 rounded-xl px-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:min-h-10 sm:gap-1.5 sm:px-3 sm:text-sm',
-                  language === 'en' ? 'text-[11px]' : 'text-[13px]',
-                  selected
-                    ? 'font-medium text-foreground'
-                    : 'text-muted-foreground hover:text-foreground',
+                  language === 'en'
+                    ? 'text-[11px]'
+                    : tabs.length === 5
+                      ? 'text-[12px]'
+                      : 'text-[13px]',
+                  tab.isAdminTab
+                    ? selected
+                      ? 'font-semibold text-amber-950'
+                      : 'font-medium text-amber-800 hover:bg-amber-50/70 hover:text-amber-950'
+                    : selected
+                      ? 'font-medium text-foreground'
+                      : 'text-muted-foreground hover:text-foreground',
                 )}
               >
+                {tab.isAdminTab && (
+                  <ShieldCheck
+                    className={cn(
+                      'h-3.5 w-3.5 shrink-0',
+                      selected ? 'text-amber-700' : 'text-amber-700/80',
+                    )}
+                    aria-hidden
+                  />
+                )}
                 <span className="truncate">{t(tab.label)}</span>
                 {tab.count !== undefined && tab.count > 0 && (
                   <span
@@ -943,13 +977,6 @@ export function MePage() {
                   </section>
                 </div>
 
-                {isAdmin && (
-                  <>
-                    <AdminMemberBindingsSection />
-                    <AdminPushBroadcastSection />
-                  </>
-                )}
-
                 <div className="flex justify-end">
                   <Button
                     variant="ghost"
@@ -1028,13 +1055,6 @@ export function MePage() {
                   )}
                 </div>
 
-                {isAdmin && (
-                  <>
-                    <AdminMemberBindingsSection />
-                    <AdminPushBroadcastSection />
-                  </>
-                )}
-
                 <div className="flex justify-end">
                   <Button
                     variant="ghost"
@@ -1050,6 +1070,30 @@ export function MePage() {
                 </div>
               </div>
             )}
+          </div>
+        )}
+        {/* Tab 5: Admin Workspace (Admins Only) */}
+        {activeTab === 'admin' && isAdmin && (
+          <div className="mt-6 space-y-5">
+            <div className="flex items-start gap-3 rounded-2xl border border-amber-200/80 bg-amber-50/60 px-5 py-4 sm:px-6">
+              <span
+                aria-hidden
+                className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-amber-300/70 bg-background text-amber-700"
+              >
+                <ShieldCheck className="h-4 w-4" />
+              </span>
+              <div className="min-w-0">
+                <h2 className="text-sm font-semibold tracking-tight text-amber-950">
+                  {t('管理员工作台')}
+                </h2>
+                <p className="mt-0.5 text-xs leading-relaxed text-amber-900/75">
+                  {t('查看通知开启名单、群发系统推送与管理成员名片匹配，仅管理员可见。')}
+                </p>
+              </div>
+            </div>
+
+            <AdminPushBroadcastSection defaultExpanded />
+            <AdminMemberBindingsSection defaultExpanded />
           </div>
         )}
         </div>

@@ -471,17 +471,55 @@ export default async function main({ req, res, error }) {
       const isAdmin = Array.isArray(caller?.labels) && caller.labels.includes('admin');
       if (!isAdmin) return res.json({ error: 'Forbidden' }, 403);
 
-      const users = (await listAllUsers()).filter((u) => u && u.email && u.status !== false);
+      const [rawUsers, profiles, members] = await Promise.all([
+        listAllUsers(),
+        listAllDocuments('profiles'),
+        listAllDocuments('members'),
+      ]);
+      const users = rawUsers.filter((u) => u && u.email && u.status !== false);
+      const profileById = new Map(profiles.map((p) => [p.$id, p]));
+      const memberByUserId = new Map(
+        members
+          .filter((m) => typeof m.bound_user_id === 'string' && m.bound_user_id)
+          .map((m) => [m.bound_user_id, m]),
+      );
+
       let subscribedUsers = 0;
       let totalDevices = 0;
+      const subscribedMembers = [];
+      const unsubscribedMembers = [];
+
       for (const u of users) {
-        if (u.prefs?.push_on_submission === false) continue;
-        const subs = parsePushSubscriptions(u.prefs);
+        const p = profileById.get(u.$id);
+        const m = memberByUserId.get(u.$id);
+        const displayName = (m?.name || p?.name || u.name || u.email.split('@')[0] || '').trim();
+        const rawAccountName = (p?.name || u.name || '').trim();
+        const accountName = rawAccountName && rawAccountName !== displayName ? rawAccountName : '';
+        const subs = u.prefs?.push_on_submission === false ? [] : parsePushSubscriptions(u.prefs);
         if (subs.length > 0) {
           subscribedUsers += 1;
           totalDevices += subs.length;
+          subscribedMembers.push({
+            userId: u.$id,
+            name: displayName,
+            accountName,
+            devices: subs.length,
+            isSelf: u.$id === account.$id,
+          });
+        } else {
+          unsubscribedMembers.push({
+            userId: u.$id,
+            name: displayName,
+            accountName,
+            devices: 0,
+            isSelf: u.$id === account.$id,
+          });
         }
       }
+
+      subscribedMembers.sort((a, b) => Number(b.isSelf) - Number(a.isSelf) || a.name.localeCompare(b.name, 'zh-CN'));
+      unsubscribedMembers.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'));
+
       const selfDevices = parsePushSubscriptions(caller?.prefs).length;
       return res.json({
         totalUsers: users.length,
@@ -489,6 +527,8 @@ export default async function main({ req, res, error }) {
         unsubscribedUsers: Math.max(0, users.length - subscribedUsers),
         totalDevices,
         selfDevices,
+        subscribedMembers,
+        unsubscribedMembers,
       });
     }
 

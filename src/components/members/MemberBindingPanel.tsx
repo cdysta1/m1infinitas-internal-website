@@ -199,10 +199,10 @@ export function MemberSelfClaimCard({
   );
 }
 
-export function AdminMemberBindingsSection() {
+export function AdminMemberBindingsSection({ defaultExpanded = false }: { defaultExpanded?: boolean }) {
   const { t } = useI18n();
   const queryClient = useQueryClient();
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(defaultExpanded);
   const [search, setSearch] = useState('');
   const [selectedCardByUser, setSelectedCardByUser] = useState<Record<string, string>>({});
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -296,34 +296,34 @@ export function AdminMemberBindingsSection() {
 
   return (
     <>
-      <section className="rounded-2xl bg-muted/40 p-5 sm:p-6">
+      <section className="rounded-2xl border border-amber-200/75 bg-amber-50/35 p-5 sm:p-6">
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
           aria-expanded={expanded}
-          className="group flex w-full items-center justify-between gap-3 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+          className="group flex w-full items-center justify-between gap-3 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/40 focus-visible:ring-offset-2"
         >
           <div className="flex min-w-0 items-center gap-2.5">
-            <ShieldCheck className="h-4 w-4 shrink-0 text-foreground/80" />
-            <span className="truncate text-base font-semibold tracking-tight">
+            <ShieldCheck className="h-4 w-4 shrink-0 text-amber-700" />
+            <span className="truncate text-base font-semibold tracking-tight text-foreground">
               {t('管理员 · 成员名片匹配')}
             </span>
             {bindingsQuery.data && (
-              <span className="shrink-0 rounded-full border border-border/70 bg-background px-2.5 py-0.5 font-mono text-[11px] tabular-nums text-muted-foreground">
+              <span className="shrink-0 rounded-full border border-amber-300/75 bg-amber-50 px-2.5 py-0.5 font-mono text-[11px] tabular-nums text-amber-900">
                 {boundMembers.length}/{members.length}
               </span>
             )}
           </div>
           <ChevronDown
             className={cn(
-              'h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:text-foreground',
+              'h-4 w-4 shrink-0 text-amber-700/70 transition-transform duration-200 group-hover:text-amber-900',
               expanded && 'rotate-180',
             )}
           />
         </button>
 
         {expanded && (
-          <div className="mt-4 space-y-5 border-t border-border/60 pt-5">
+          <div className="mt-4 space-y-5 border-t border-amber-200/70 pt-5">
             {bindingsQuery.isLoading ? (
               <div className="flex items-center gap-2 rounded-xl border border-border/60 bg-background px-4 py-3 text-xs text-muted-foreground">
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />

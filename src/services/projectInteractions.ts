@@ -227,12 +227,22 @@ export async function adminSetMemberBinding(
   });
 }
 
+export interface AdminPushMemberStatus {
+  userId: string;
+  name: string;
+  accountName: string;
+  devices: number;
+  isSelf: boolean;
+}
+
 export interface AdminPushStats {
   totalUsers: number;
   subscribedUsers: number;
   unsubscribedUsers: number;
   totalDevices: number;
   selfDevices: number;
+  subscribedMembers?: AdminPushMemberStatus[];
+  unsubscribedMembers?: AdminPushMemberStatus[];
 }
 
 export interface AdminBroadcastPushResult {
@@ -249,7 +259,15 @@ export const adminPushStatsKey = ['admin', 'push-stats'] as const;
 
 export async function adminGetPushStats(): Promise<AdminPushStats> {
   if (env.demoMode) {
-    return { totalUsers: 0, subscribedUsers: 0, unsubscribedUsers: 0, totalDevices: 0, selfDevices: 0 };
+    return {
+      totalUsers: 0,
+      subscribedUsers: 0,
+      unsubscribedUsers: 0,
+      totalDevices: 0,
+      selfDevices: 0,
+      subscribedMembers: [],
+      unsubscribedMembers: [],
+    };
   }
   return execute<AdminPushStats>({ action: 'adminPushStats' });
 }
